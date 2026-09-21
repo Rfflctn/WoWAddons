@@ -126,15 +126,16 @@ local function ProbePrices()
         local ok, qi = pcall(Auction.GetQueueInfo)
         if ok and type(qi) == "table" then
             local active = (qi.queue or 0) + (qi.pending or 0)
-            local src = (Auction.GetConfiguredPriceSource and Auction.GetConfiguredPriceSource()) or "auto"
-            local ext = "no"
-            if Auction.IsExternalActive then
-                local okExt, v = pcall(Auction.IsExternalActive)
-                if okExt then ext = v and "yes" or "no" end
+            local preview = ""
+            if Auction.GetPreviewInfo then
+                local okPv, pi = pcall(Auction.GetPreviewInfo)
+                if okPv and type(pi) == "table" and (pi.targets or 0) > 0 then
+                    preview = string.format(" preview=%d/%d", pi.covered or 0, pi.targets or 0)
+                end
             end
             return { key = "prices", state = active == 0 and "OK" or "WARN",
-                detail = string.format("realm=%s queue=%d overflow=%d pending=%d source=%s auctionator=%s cached-note:see '/dlp debug queue'",
-                    tostring(qi.realmName or qi.realm or "?"), qi.queue or 0, qi.overflow or 0, qi.pending or 0, src, ext) }
+                detail = string.format("realm=%s queue=%d overflow=%d pending=%d requested=%d resolved=%d%s cached-note:see '/dlp debug queue'",
+                    tostring(qi.realmName or qi.realm or "?"), qi.queue or 0, qi.overflow or 0, qi.pending or 0, qi.requested or 0, qi.resolved or 0, preview) }
         end
     end
     return { key = "prices", state = "UNKNOWN", detail = "no queue introspection" }

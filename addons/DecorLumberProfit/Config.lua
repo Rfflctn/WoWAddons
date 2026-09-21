@@ -16,16 +16,12 @@ DecorLumberProfitConfig.AUCTION = {
     PRICE_TTL = 3600, -- свежесть цены 1 ч: гейтит только рескан; последняя известная
     -- цена (включая lastPrice при пустом АХ) хранится в SV до ручного сброса
     MAX_QUEUE = 500,   -- размер активной очереди; излишек копится в overflow и подгружается сам
-    -- Быстрый предварительный browse-скан по категориям: пока идёт точный точечный
-    -- скан, таблица сразу получает приблизительную минимальную цену (пометка "~").
+    -- Быстрый предварительный browse-скан по категориям (фаза 1 двухфазного
+    -- скана «Обновить цены»): пока идёт точный поштучный скан (фаза 2),
+    -- таблица сразу получает приблизительную минимальную цену (пометка "~").
     -- Значения только в памяти и не считаются свежим кэшем.
     PREVIEW_ENABLED = true,
     PREVIEW_CLASSES = { 5, 7, 20 }, -- Enum.ItemClass: Reagent, Tradegoods, Housing
-    -- Источник цен: "auto" (Auctionator при наличии, иначе свой скан),
-    -- "native" (только свой C_AuctionHouse-скан), "auctionator" (только Auctionator).
-    -- Дефолт auto: без Auctionator поведение 1:1 как раньше. Персист —
-    -- DB.settings.priceSource (переживает /reload, применяется в Store.Upgrade).
-    PRICE_SOURCE = "auto",
 }
 
 -- Мультиреалм-гейт: весь кросс-реалмовый ПОКАЗ (блок «данные по серверам»
@@ -68,7 +64,6 @@ DecorLumberProfitConfig.API_CHECKLIST = {
         "C_AuctionHouse.GetOwnedAuctions() -> table<OwnedAuctionInfo>",
         "C_AuctionHouse.GetNumOwnedAuctions() / GetOwnedAuctionInfo(index) -- fallback",
         "C_AuctionHouse.IsThrottledMessageSystemReady() -> bool",
-        "Auctionator.API.v1.GetAuctionPriceByItemID(itemID) -> copper|nil -- optional external source",
         "C_Item.GetItemInfo(itemInfo)",
         "C_CurrencyInfo.GetCoinTextureString(money, fontHeight)",
     },

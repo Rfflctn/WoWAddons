@@ -135,46 +135,39 @@ function UI.RebuildAllRecipes()
     UI.RefreshTable()
 end
 
+-- Двухфазный скан цен только по ВИДИМЫМ рецептам: скрытые флагом
+-- «Скрыть неизученное» в очередь не попадают (не жрут лимит 100/мин).
+-- Фаза 1 — быстрый browse по категориям (предварительные цены "~"),
+-- фаза 2 — медленная поштучная очередь точных запросов.
 function UI.RequestAuctionUpdate()
-    if #UI._currentRecipes == 0 then
-        UI.SetStatus(L.ST_NO_RECIPES_FOR_PRICES, 1, 0.5, 0)
+    local scanRecipes = UI._currentRecipes
+    local hiddenCount = 0
+    if UI.GetPriceScanRecipes then
+        local ok, vis, hid = pcall(UI.GetPriceScanRecipes)
+        if ok and type(vis) == "table" then
+            scanRecipes, hiddenCount = vis, tonumber(hid) or 0
+        end
+    end
+    if #scanRecipes == 0 then
+        if hiddenCount > 0 then
+            UI.SetStatus(TL("ST_ALL_HIDDEN", hiddenCount), 1, 0.82, 0)
+        else
+            UI.SetStatus(L.ST_NO_RECIPES_FOR_PRICES, 1, 0.5, 0)
+        end
         return
     end
-    -- Collect уже подтянул что смог из Auctionator (3-й возврат — счётчик импорта).
-    local _, need, extImported = DecorLumberProfitPrices.CollectPricesForRecipes(UI._currentRecipes)
-    extImported = tonumber(extImported) or 0
+    local _, need = DecorLumberProfitPrices.CollectPricesForRecipes(scanRecipes)
     if #need == 0 then
-        if extImported > 0 then
-            UI.SetStatus(TL("ST_PRICES_AUCTIONATOR_IMPORTED", extImported) .. UI.PriceTimeSuffix(), 0.3, 1, 0.3)
-        else
-            UI.SetStatus(TL("ST_PRICES_CACHED", (DecorLumberProfitConfig.AUCTION.PRICE_TTL / 60)) .. UI.PriceTimeSuffix(), 0.7, 0.7, 1)
-        end
+        UI.SetStatus(TL("ST_PRICES_CACHED", (DecorLumberProfitConfig.AUCTION.PRICE_TTL / 60)) .. UI.PriceTimeSuffix(), 0.7, 0.7, 1)
         UI.RefreshTable()
         return
     end
     -- Фильтруем только уникальные
     local uniq, seen = {}, {}
     for _, id in ipairs(need) do if not seen[id] then seen[id] = true; table.insert(uniq, id) end end
-    -- Частичное покрытие: префикс говорит сколько уже взял Auctionator, остаток — в очередь АХ.
-    local prefix = ""
-    if extImported > 0 then prefix = TL("ST_PRICES_EXT_PART", extImported) end
-    UI.SetStatus(prefix .. TL("ST_PRICES_REQUESTED", #uniq) .. UI.PriceTimeSuffix(), 0.3, 0.8, 1)
+    local hiddenSuffix = (hiddenCount > 0) and TL("ST_HIDDEN_SUFFIX", hiddenCount) or ""
+    UI.SetStatus(hiddenSuffix .. TL("ST_PRICES_PHASE1", #uniq) .. UI.PriceTimeSuffix(), 0.3, 0.8, 1)
     DecorLumberProfitPrices.RequestPrices(uniq)
-end
-
--- Подпись кнопки цен под активный источник: external — мгновенный импорт
--- («Синхр. цены»), native — очередь АХ («Обновить цены»). Кнопка остаётся
--- включённой в обоих режимах (остаток без данных Auctionator добирается очередью).
-function UI.RefreshPriceButton()
-    local btn = UI.btnAuction
-    if not btn or not btn.SetText then return end
-    local P = _G.DecorLumberProfitPrices
-    local ext = P and P.IsExternalActive and P.IsExternalActive()
-    if ext then
-        pcall(btn.SetText, btn, L.BTN_PRICES_SYNC)
-    else
-        pcall(btn.SetText, btn, L.BTN_PRICES)
-    end
 end
 
 -- Очистка таблицы + общей базы (для кнопки и /dlp clear)

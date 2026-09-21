@@ -2,6 +2,28 @@
 
 История изменений аддона. Формат основан на Keep a Changelog.
 
+## [2.6.0] - 2026-09-15
+
+### Added
+
+- Двухфазный скан «Обновить цены»: фаза 1 — быстрые примерные цены (~)
+  из browse по категориям (Reagent/Tradegoods/Housing), фаза 2 — медленный
+  точный поштучный скан очереди (лимит 100/мин). Статусы фаз
+  `ST_PRICES_PHASE1/PHASE2`, интроспекция `Prices.GetPreviewInfo()`
+  (targets/covered/active) видна в `/dlp debug status`.
+- Скан цен идёт только по видимым рецептам: скрытые флагом
+  «Скрыть неизученное» в очередь не попадают (`UI.GetPriceScanRecipes`
+  используют и `RefreshTable`, и `RequestAuctionUpdate`). Нарезка
+  «Топ выгода» на скан не влияет.
+
+### Removed
+
+- Внешний источник цен Auctionator удалён полностью: чтение
+  `Auctionator.API.v1`, команда `/dlp source`, персист
+  `DB.settings.priceSource`, `## OptionalDeps: Auctionator`,
+  переключаемая подпись кнопки («Синхр. цены»). Кнопка всегда
+  «Обновить цены» с тултипом про две фазы.
+
 ## [2.5.4] - 2026-09-15
 
 ### Fixed

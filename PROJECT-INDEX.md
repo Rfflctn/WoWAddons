@@ -12,6 +12,7 @@ PROJECT-INDEX.md           # этот файл
 opencode.json              # конфиг модели (lmstudio, локалка)
 addons/DecorLumberProfit/   # основной аддон: калькулятор рентабельности (TOC + 20×Lua: см. §2)
 addons/MacrosIconSwitcher/  # второй аддон: смена иконок макросов (TOC + 6×Lua: см. §2.1)
+addons/CombatLogReminder/   # третий аддон: проверка журнала боя при входе в подземелье (TOC + 6×Lua: см. §2.2)
 tools/                     # поиск API, проверки, тесты: run_tests.py + tests/test_*.py (12 сьютов)
 wiki-lua/                  # архив доков (~8 тыс. файлов) — СМ. ГЕЙТ В §1, по умолчанию НЕ трогать
 .temp/                     # временные рабочие файлы агента (см. AGENTS.md п.11), в git не коммитится
@@ -59,6 +60,20 @@ wiki-lua/                  # архив доков (~8 тыс. файлов) —
 - `addons/MacrosIconSwitcher/Commands.lua` — `/mis` и `/macroicons` (`apply|on|off|reset|help`), события `ADDON_LOADED`/`PLAYER_LOGIN`/`UPDATE_MACROS`/`PLAYER_REGEN_ENABLED`, авто-применение на логине через `C_Timer.After`.
 - `addons/MacrosIconSwitcher/Locales.lua` — тексты enUS/ruRU (`L`/`TL`).
 - Проверки: общие `syntax_check.py`/`run_tests.py`/`check_locales.py`/`check_version.py` привязаны к DecorLumberProfit и этот аддон не покрывают — для него нужен ручной smoke-test в клиенте.
+
+## 2.2 CombatLogReminder (третий аддон, проверка журнала боя при входе в подземелье)
+
+Полностью независим от остальных: свой `VERSION`, `DB_SCHEMA` и CHANGELOG, общих таблиц нет.
+Свой неймспейс `CombatLogReminder`, сохранение `CombatLogReminderDB` (account-wide).
+
+- `addons/CombatLogReminder/CombatLogReminder.toc` — `Interface: 120100`, порядок Lua: Locales → Init → Config → Core → UI → Commands.
+- `addons/CombatLogReminder/Init.lua` — неймспейс, `VERSION`, `DB_SCHEMA`, `EnsureDB` (`enabled`/`sound`/`highlight`/`macroName`/`schemaVersion`).
+- `addons/CombatLogReminder/Config.lua` — `INSTANCE_TYPES` (party/raid/scenario on, pvp/arena off), `MACRO.autoPatterns`/`autoNames`, `HIGHLIGHT` (buttonBases/glow), размеры/цвета/звук алерта.
+- `addons/CombatLogReminder/Core.lua` — `IsLoggingEnabled` (`C_ChatInfo.IsLoggingCombat`, фолбэк `LoggingCombat()`), `EnableLogging` (`LoggingCombat(true)`), `GetCurrentInstance` (`IsInInstance`/`GetInstanceInfo`), `OnEnterWorld` (дедуп по instanceID, кулдаун 10 с, при неизвестном состоянии — только WARN); макрос: `FindCombatLogMacro` (по имени `GetMacroIndexByName`, иначе авто по телу/имени `GetMacroInfo`), `FindMacroActionSlots` (`GetActionInfo`), флаги highlight/macroName.
+- `addons/CombatLogReminder/UI.lua` — алерт-окно (`ShowAlert`/`HideAlert`/`Build`): secure-кнопка своего макроса (`SecureActionButtonTemplate`, `type="macro"`, `RegisterForClicks("LeftButtonUp","LeftButtonDown")` — направление выбирает CVar `ActionButtonUseKeyDown`) с иконкой/именем + фолбэк «Включить» (`LoggingCombat(true)`), «Закрыть», автозакрытие 20 с, дубли в чат и `UIErrorsFrame`, звук `SOUNDKIT.RAID_WARNING`; best-effort подсветка (`UpdateHighlight`/`FindStandardButton`/`HideHighlight`, сопоставление `button.action`, кастомные панели → пропуск).
+- `addons/CombatLogReminder/Commands.lua` — `/clr` и `/combatlogreminder` (`status|on|off|sound on|off|highlight on|off|macro <имя>|auto|enable|test|help`), события `ADDON_LOADED`/`PLAYER_LOGIN`/`PLAYER_ENTERING_WORLD`/`ZONE_CHANGED_NEW_AREA`.
+- `addons/CombatLogReminder/Locales.lua` — тексты enUS/ruRU (`L`/`TL`).
+- Проверки: общие скрипты привязаны к DecorLumberProfit и этот аддон не покрывают — нужен ручной smoke-test в клиенте (см. `addons/CombatLogReminder/README.md`).
 
 ## 3. wiki-lua/ — ON-DEMAND (читать раздел ТОЛЬКО при гейте «нужна»)
 

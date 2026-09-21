@@ -222,16 +222,6 @@ function Store.Upgrade()
     elseif DecorLumberProfitConfig.MULTI_REALM == nil then
         DecorLumberProfitConfig.MULTI_REALM = false
     end
-    -- Источник цен (дефолт auto: Auctionator при наличии API, иначе свой скан).
-    -- Невалидное сохранённое значение игнорируем (остаётся дефолт из Config).
-    local au = DecorLumberProfitConfig.AUCTION or {}
-    local psrc = DecorLumberProfitDB.settings.priceSource
-    if psrc == "auto" or psrc == "native" or psrc == "auctionator" then
-        au.PRICE_SOURCE = psrc
-    elseif au.PRICE_SOURCE == nil then
-        au.PRICE_SOURCE = "auto"
-    end
-    DecorLumberProfitConfig.AUCTION = au
     DecorLumberProfitDB.schemaVersion = target
     _G.DecorLumberProfitDB = DecorLumberProfitDB
     _G.DecorLumberProfitCharDB = DecorLumberProfitCharDB

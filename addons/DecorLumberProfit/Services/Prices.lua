@@ -945,20 +945,32 @@ local function QueuePendingBrowsePass()
     end)
 end
 
--- ==== Быстрый предварительный browse-скан (по категориям) ====
--- Пока идёт точный точечный скан (100 запросов/мин), таблица получает
--- приблизительную минимальную цену сразу: SendBrowseQuery по категориям
--- (Reagent/Tradegoods/Housing) даёт minPrice без лимита SendSearchQuery.
--- Значения живут только в памяти (previewCache) и НЕ считаются свежим кэшем:
--- HasFreshPrice их не видит, поэтому точный запрос по предмету всё равно уходит.
--- Клиент удаляет запись, как только пришла точная цена (SetSamplePrice/
--- SetPrice/CacheNoAuction обнуляют preview).
+-- ==== Фаза 1: быстрый предварительный browse-скан (по категориям) ====
+-- Двухфазный скан кнопки «Обновить цены»: сперва эта фаза даёт таблице
+-- приблизительную минимальную цену сразу (SendBrowseQuery по категориям
+-- Reagent/Tradegoods/Housing — без лимита SendSearchQuery 100/мин),
+-- затем фаза 2 (очередь Enqueue/ProcessQueue) медленно уточняет каждый
+-- предмет точечным запросом. Значения фазы 1 живут только в памяти
+-- (previewCache) и НЕ считаются свежим кэшем: HasFreshPrice их не видит,
+-- поэтому точный запрос по предмету всё равно уходит. Точная цена
+-- (SetSamplePrice/SetPrice/CacheNoAuction) гасит preview-запись.
 local PREVIEW_TTL = 120
 function Auction.GetPreviewPrice(itemID)
     local e = previewCache[itemID]
     if not e then return nil end
     if (GetTime() - (e.t or 0)) > PREVIEW_TTL then previewCache[itemID] = nil; return nil end
     return e.price
+end
+
+-- Интроспекция фазы 1 для статуса UI: сколько предметов запрошено
+-- (targets) и по скольким уже есть живая preview-цена (covered).
+function Auction.GetPreviewInfo()
+    local targets, covered = 0, 0
+    for id in pairs(previewTargets) do
+        targets = targets + 1
+        if Auction.GetPreviewPrice(id) then covered = covered + 1 end
+    end
+    return { targets = targets, covered = covered, active = targets > 0 }
 end
 
 local function IngestPreview(rows)
@@ -1069,106 +1081,12 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
     end
 end)
 
--- ==== Внешний источник цен (Auctionator, опционально) ====
--- Auctionator.API.v1.GetAuctionPriceByItemID(itemID) -> copper | nil
--- ("last scanned price" из базы сканов Auctionator). Только чтение чужой базы:
--- синхронно, без throttle и без открытого АХ. Отдаёт ТОЛЬКО цену (без
--- qty/listings) — колонки «На АХ»/«Мои» при таком источнике показывают прочерк.
--- nil/мусор = «данных нет»: в need для native fallback, НЕ маркируем noauction
--- (иначе затёрли бы lastPrice ложным отсутствием). Все вызовы за pcall + WARN
--- в Diag при поломке API (AGENTS п.6: guard не молчит о поломке).
-local externalWarned = false
-
-function Auction.IsAuctionatorAvailable()
-    local A = _G.Auctionator
-    if type(A) ~= "table" then return false end
-    local api = A.API
-    if type(api) ~= "table" then return false end
-    local v1 = api.v1
-    if type(v1) ~= "table" then return false end
-    return type(v1.GetAuctionPriceByItemID) == "function"
-end
-
-function Auction.GetExternalPrice(itemID)
-    if type(itemID) ~= "number" then return nil end
-    if not Auction.IsAuctionatorAvailable() then return nil end
-    local fn = _G.Auctionator.API.v1.GetAuctionPriceByItemID
-    local ok, value = pcall(fn, itemID)
-    if not ok then
-        if not externalWarned and DecorLumberProfit and DecorLumberProfit.Log then
-            DecorLumberProfit.Log("WARN", "Prices", "Auctionator API failed, native fallback")
-        end
-        externalWarned = true
-        return nil
-    end
-    value = tonumber(value)
-    if value and value > 0 then return value end
-    return nil
-end
-
--- Эффективный источник: "auctionator" | "native".
--- Настройка AUCTION.PRICE_SOURCE ("auto"|"native"|"auctionator", персист
--- DB.settings.priceSource): auto = auctionator при наличии API, иначе native.
--- Без Auctionator поведение 1:1 как раньше при любом значении.
-local function IsValidSource(v)
-    return v == "auto" or v == "native" or v == "auctionator"
-end
-
-function Auction.GetConfiguredPriceSource()
-    local db = _G.DecorLumberProfitDB
-    local saved = db and db.settings and db.settings.priceSource
-    if type(saved) == "string" and IsValidSource(saved) then return saved end
-    local cfg = _G.DecorLumberProfitConfig and _G.DecorLumberProfitConfig.AUCTION
-    local v = cfg and cfg.PRICE_SOURCE
-    if type(v) == "string" and IsValidSource(v) then return v end
-    return "auto"
-end
-
-function Auction.SetPriceSource(src)
-    if type(src) ~= "string" or not IsValidSource(src) then return false end
-    DecorLumberProfitConfig = DecorLumberProfitConfig or {}
-    DecorLumberProfitConfig.AUCTION = DecorLumberProfitConfig.AUCTION or {}
-    DecorLumberProfitConfig.AUCTION.PRICE_SOURCE = src
-    DecorLumberProfitDB = DecorLumberProfitDB or {}
-    DecorLumberProfitDB.settings = DecorLumberProfitDB.settings or {}
-    DecorLumberProfitDB.settings.priceSource = src
-    return true
-end
-
-function Auction.IsExternalActive()
-    local src = Auction.GetConfiguredPriceSource()
-    if src == "native" then return false end
-    -- "auto" и "auctionator": external только при живом API; иначе тихий native fallback
-    return Auction.IsAuctionatorAvailable()
-end
-
--- Мгновенный импорт списка itemID из Auctionator в общий кэш (realm-bucket,
--- source="auctionator", штамп TouchPriceUpdate через SetPrice).
--- Возвращает imported (число), missing (без данных — для native fallback).
-function Auction.ImportFromAuctionator(itemIDs)
-    local imported, missing = 0, {}
-    if type(itemIDs) ~= "table" then return imported, missing end
-    for _, id in ipairs(itemIDs) do
-        if type(id) == "number" and not Auction.HasFreshPrice(id) then
-            local price = Auction.GetExternalPrice(id)
-            if price then
-                Auction.SetPrice(id, price, "auctionator")
-                imported = imported + 1
-            else
-                missing[#missing + 1] = id
-            end
-        end
-    end
-    return imported, missing
-end
-
 -- ==== Сбор цен для списка рецептов (map itemID -> price) ====
 -- map: известные цены; need: уникальные itemID без свежей цены (для очереди запросов)
 function Auction.CollectPricesForRecipes(recipes)
     local map = {}
     local need = {}
     local handled = {}
-    local extImported = 0 -- сколько цен подтянуто из Auctionator за этот вызов
     -- Древесина на аукционе не продаётся: запросы по ней не отправляем вообще.
     -- Только кэш-прочтение для колонки «цена др.»; экономика держится на maxWoodPrice.
     local cfg = DecorLumberProfitConfig
@@ -1216,18 +1134,6 @@ function Auction.CollectPricesForRecipes(recipes)
                 local pv = Auction.GetPreviewPrice(id)
                 if pv then map[id] = pv end
             end
-            -- External-first: синхронный импорт из Auctionator выигрывает у очереди АХ
-            -- (свежая внешняя цена перекрывает и протухшую). Нет данных — в need
-            -- для native fallback, как раньше.
-            if Auction.IsExternalActive() then
-                local ext = Auction.GetExternalPrice(id)
-                if ext then
-                    Auction.SetPrice(id, ext, "auctionator")
-                    map[id] = ext
-                    extImported = extImported + 1
-                    return
-                end
-            end
             table.insert(need, id)
         end
     end
@@ -1262,10 +1168,12 @@ function Auction.CollectPricesForRecipes(recipes)
         end
         if used then Collect(woodID, "reagent") end
     end
-    -- Третий возврат (extImported) аддитивен: старые колл-сайты на двух значениях не ломаются.
-    return map, need, extImported
+    -- Возвращает map (известные цены) и need (itemID без свежей цены для очереди).
+    return map, need
 end
 
+-- Двухфазный запуск скана: фаза 1 — быстрый browse по категориям (preview),
+-- фаза 2 — медленная поштучная очередь точных запросов (throttle 100/мин).
 function Auction.RequestPrices(itemIDs)
     if itemIDs then Auction.StartPreview(itemIDs) end
     Auction.Enqueue(itemIDs)
@@ -1291,8 +1199,6 @@ function Auction.GetQueueInfo()
         requested = stats.requested,
         resolved = stats.resolved,
         lastUpdate = Auction.GetLastPriceUpdate(),
-        source = Auction.GetConfiguredPriceSource(),
-        external = Auction.IsExternalActive(),
     }
 end
 

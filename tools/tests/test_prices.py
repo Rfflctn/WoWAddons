@@ -245,73 +245,64 @@ C_AuctionHouse.GetItemSearchResultInfo = OLD_II
     check('item row fallback price', 'P_IROWQ', '900')
     check('item row fallback qty is row sum', 'E_IROWQ.qty', '5')
 
-    # ---- external source: Auctionator (optional, auto with native fallback) ----
-    exec_(r'''
-Auctionator = { API = { v1 = { GetAuctionPriceByItemID = function(id)
-    if id == 900101 then return 45000 end
-    if id == 900105 then return 77000 end
-    if id == 900102 then return "garbage" end
-    return nil
-end } } }
-DecorLumberProfitPrices.ClearPriceCache()
-EXT_AVAIL = DecorLumberProfitPrices.IsAuctionatorAvailable()
-EXT_P1 = DecorLumberProfitPrices.GetExternalPrice(900101)
-EXT_P2 = DecorLumberProfitPrices.GetExternalPrice(900102)
-EXT_P3 = DecorLumberProfitPrices.GetExternalPrice(900103)
-EXT_SRC = DecorLumberProfitPrices.GetConfiguredPriceSource()
-EXT_ACTIVE = DecorLumberProfitPrices.IsExternalActive()
-MAPX, NEEDX, EXTN = DecorLumberProfitPrices.CollectPricesForRecipes({
-    { recipeSpellID=51, outputItemID=900101, reagents={ {itemID=900103, quantity=1} } },
-})
-EXT_ENTRY_SRC = DecorLumberProfitDB.priceCache.TestRealm[900101].source
-EXT_IMP, EXT_MISS = DecorLumberProfitPrices.ImportFromAuctionator({ 900101, 900105, 900103 })
-''')
-    check('auctionator detected', 'tostring(EXT_AVAIL)', 'true')
-    check('external price hit', 'EXT_P1', '45000')
-    check('external garbage -> nil', 'tostring(EXT_P2)', 'nil')
-    check('external miss -> nil', 'tostring(EXT_P3)', 'nil')
-    check('default source auto', 'EXT_SRC', 'auto')
-    check('external active in auto', 'tostring(EXT_ACTIVE)', 'true')
-    check('collect imports external price', 'MAPX[900101]', '45000')
-    check('collect leaves unknown out of map', 'tostring(MAPX[900103])', 'nil')
-    check('collect external import count', 'EXTN', '1')
-    check('collect need only misses', '#NEEDX', '1')
-    check('collect need miss id', 'NEEDX[1]', '900103')
-    check('external entry tagged', 'EXT_ENTRY_SRC', 'auctionator')
-    check('batch import count (fresh skipped)', 'EXT_IMP', '1')
-    check('batch import missing', '#EXT_MISS', '1')
-    check('batch import missing id', 'EXT_MISS[1]', '900103')
+    # ---- two-phase scan: fast category preview (memory-only) + slow queue ----
     exec_(r'''
 DecorLumberProfitPrices.ClearPriceCache()
-SETNATIVE_OK = DecorLumberProfitPrices.SetPriceSource("native")
-EXT_ACTIVE_N = DecorLumberProfitPrices.IsExternalActive()
-MAPN, NEEDN = DecorLumberProfitPrices.CollectPricesForRecipes({
-    { recipeSpellID=51, outputItemID=900101, reagents={ {itemID=900103, quantity=1} } },
+DecorLumberProfitPrices.ClearQueue()
+BROWSE_CALLS = 0
+C_AuctionHouse.SendBrowseQuery = function(q) BROWSE_CALLS = BROWSE_CALLS + 1 end
+DecorLumberProfitPrices.StartPreview({ 901001, 901002 })
+PV_INFO = DecorLumberProfitPrices.GetPreviewInfo()
+PV_MISS = DecorLumberProfitPrices.GetPreviewPrice(901001)
+PV_FRESH = DecorLumberProfitPrices.HasFreshPrice(901001)
+MAPV, NEEDV = DecorLumberProfitPrices.CollectPricesForRecipes({
+    { recipeSpellID=51, outputItemID=901001, reagents={ {itemID=901002, quantity=1} } },
 })
-SETBAD_OK = DecorLumberProfitPrices.SetPriceSource("bogus")
-SETAUTO_OK = DecorLumberProfitPrices.SetPriceSource("auto")
-SETSRC_SAVED = DecorLumberProfitDB.settings.priceSource
 ''')
-    check('set native ok', 'tostring(SETNATIVE_OK)', 'true')
-    check('native disables external', 'tostring(EXT_ACTIVE_N)', 'false')
-    check('native collect needs both', '#NEEDN', '2')
-    check('native collect map empty', 'tostring(MAPN[900101])', 'nil')
-    check('invalid source rejected', 'tostring(SETBAD_OK)', 'false')
-    check('set auto ok', 'tostring(SETAUTO_OK)', 'true')
-    check('source persisted to settings', 'SETSRC_SAVED', 'auto')
+    check('preview sends one browse per class', 'BROWSE_CALLS', '3')
+    check('preview targets tracked', 'PV_INFO.targets', '2')
+    check('preview covered 0 without results', 'PV_INFO.covered', '0')
+    check('preview active while targets set', 'tostring(PV_INFO.active)', 'true')
+    check('preview miss -> nil', 'tostring(PV_MISS)', 'nil')
+    check('preview alone is not fresh price', 'tostring(PV_FRESH)', 'false')
+    check('preview targets still need exact scan', '#NEEDV', '2')
     exec_(r'''
-Auctionator.API.v1.GetAuctionPriceByItemID = function(id) error("boom") end
-EXT_ERR = DecorLumberProfitPrices.GetExternalPrice(900101)
-Auctionator = nil
-EXT_AVAIL_OFF = DecorLumberProfitPrices.IsAuctionatorAvailable()
-EXT_ACTIVE_OFF = DecorLumberProfitPrices.IsExternalActive()
+DecorLumberProfitPrices.ClearPriceCache()
+BROWSE_CALLS = 0
+DecorLumberProfitConfig.AUCTION.PREVIEW_ENABLED = false
+DecorLumberProfitPrices.StartPreview({ 901003 })
+PV_OFF = DecorLumberProfitPrices.GetPreviewInfo()
+DecorLumberProfitConfig.AUCTION.PREVIEW_ENABLED = true
+C_AuctionHouse.SendBrowseQuery = nil
 QIX = DecorLumberProfitPrices.GetQueueInfo()
 ''')
-    check('broken auctionator api -> nil (no throw)', 'tostring(EXT_ERR)', 'nil')
-    check('missing auctionator not available', 'tostring(EXT_AVAIL_OFF)', 'false')
-    check('auto without auctionator falls back', 'tostring(EXT_ACTIVE_OFF)', 'false')
-    check('queueinfo exposes source', 'QIX.source', 'auto')
-    check('queueinfo exposes external flag', 'tostring(QIX.external)', 'false')
+    check('preview disabled sends nothing', 'BROWSE_CALLS', '0')
+    check('preview disabled tracks nothing', 'PV_OFF.targets', '0')
+    check('preview disabled not active', 'tostring(PV_OFF.active)', 'false')
+    check('queueinfo has no external source', 'tostring(QIX.source)', 'nil')
+    check('queueinfo has no external flag', 'tostring(QIX.external)', 'nil')
+
+    # ---- visible-only scan: hidden (unlearned) recipes are not requested ----
+    exec_(r'''
+DecorLumberProfitPrices.ClearPriceCache()
+DecorLumberProfitPrices.ClearQueue()
+DecorLumberProfitUI._currentRecipes = {
+    { recipeSpellID=61, outputItemID=902001, learned=true, reagents={} },
+    { recipeSpellID=62, outputItemID=902002, learned=false, reagents={} },
+}
+DecorLumberProfitUI.hideUnlearned = true
+VIS_LIST, VIS_HIDDEN = DecorLumberProfitUI.GetPriceScanRecipes()
+MAPVIS, NEEDVIS = DecorLumberProfitPrices.CollectPricesForRecipes(VIS_LIST)
+DecorLumberProfitUI.hideUnlearned = false
+ALL_LIST, ALL_HIDDEN = DecorLumberProfitUI.GetPriceScanRecipes()
+DecorLumberProfitUI._currentRecipes = {}
+''')
+    check('visible scan hides unlearned', '#VIS_LIST', '1')
+    check('visible scan hidden count', 'VIS_HIDDEN', '1')
+    check('visible need excludes hidden item', '#NEEDVIS', '1')
+    check('visible need is learned item', 'NEEDVIS[1]', '902001')
+    check('no filter shows all', '#ALL_LIST', '2')
+    check('no filter hidden 0', 'ALL_HIDDEN', '0')
 
     # ---- owned snapshots: speculative refresh must not clobber good data ----
     exec_(r'''

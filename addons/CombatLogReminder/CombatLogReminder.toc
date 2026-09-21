@@ -1,0 +1,15 @@
+## Interface: 120100
+## Title: CombatLogReminder
+## Notes: Warns you when you enter a dungeon or raid with combat logging (/combatlog) disabled.
+## Notes-ruRU: Предупреждает при входе в подземелье или рейд, если журнал боя (/combatlog) не включён.
+## Author: Muse Spark
+## Version: 1.0.0
+## SavedVariables: CombatLogReminderDB
+## IconTexture: 134400
+
+Locales.lua
+Init.lua
+Config.lua
+Core.lua
+UI.lua
+Commands.lua

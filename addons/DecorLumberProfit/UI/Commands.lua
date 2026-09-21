@@ -154,20 +154,6 @@ initFrame:SetScript("OnEvent", function(self, event, arg1, arg2)
                 else
                     print(L.PREFIX_ERR .. L.PRINT_MAXSCAN_USAGE)
                 end
-            elseif msg == "source" then
-                local P = _G.DecorLumberProfitPrices
-                local cur = (P and P.GetConfiguredPriceSource and P.GetConfiguredPriceSource()) or "auto"
-                print(L.PREFIX_OK .. TL("PRINT_SOURCE_SET", cur))
-            elseif msg:find("^source") then
-                local arg = msg:match("^source%s+(%a+)")
-                local P = _G.DecorLumberProfitPrices
-                if arg and P and P.SetPriceSource and P.SetPriceSource(arg) then
-                    if UI.RefreshPriceButton then UI.RefreshPriceButton() end
-                    if UI._mainFrame and UI._mainFrame:IsShown() then UI.RefreshTable() end
-                    print(L.PREFIX_OK .. TL("PRINT_SOURCE_SET", arg))
-                else
-                    print(L.PREFIX_ERR .. L.PRINT_SOURCE_USAGE)
-                end
             else
                 UI.Toggle()
             end

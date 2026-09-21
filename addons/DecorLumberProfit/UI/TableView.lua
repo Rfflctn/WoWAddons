@@ -1239,6 +1239,14 @@ local function FilterRecipesForDisplay()
     return out, hidden
 end
 
+-- Видимые рецепты для скана цен: фильтр «скрыть неизученное» применён,
+-- нарезка «Топ выгода» — НЕТ (возврат в «Показать все» не должен
+-- оставаться без цен). Используют и RefreshTable, и RequestAuctionUpdate,
+-- чтобы скрытые не жрали лимит 100/мин.
+function UI.GetPriceScanRecipes()
+    return FilterRecipesForDisplay()
+end
+
 -- Обновляет таблицу на основе текущих данных
 function UI.RefreshTable()
     local mainFrame, scrollChild = UI._mainFrame, UI._scrollChild
@@ -1260,7 +1268,7 @@ function UI.RefreshTable()
         return
     end
 
-    local workRecipes, hiddenCount = FilterRecipesForDisplay()
+    local workRecipes, hiddenCount = UI.GetPriceScanRecipes()
     if #workRecipes == 0 then
         table.wipe(displayList)
         RenderEmpty(TL("ST_ALL_HIDDEN", hiddenCount))
@@ -1298,7 +1306,8 @@ function UI.RefreshTable()
     local prefix = UI._topMode and TL("TOP_PREFIX", #displayList, #workRecipes) or ""
     if hiddenCount > 0 then prefix = prefix .. TL("ST_HIDDEN_SUFFIX", hiddenCount) end
     if #need > 0 then
-        -- Этап 9: прогресс очереди АХ (requested/resolved из Prices.GetQueueInfo)
+        -- Фаза 2 двухфазного скана: точное поштучное уточнение после
+        -- быстрых preview-цен (пометка "~"). Прогресс очереди АХ — следом.
         local prog = ""
         local P = _G.DecorLumberProfitPrices
         if P and P.GetQueueInfo then
@@ -1307,7 +1316,7 @@ function UI.RefreshTable()
                 prog = TL("ST_QUEUE_PROGRESS", qi.resolved or 0, qi.requested or 0)
             end
         end
-        UI.SetStatus(prefix .. TL("ST_QUEUED", #displayList, missing, #need) .. prog .. UI.PriceTimeSuffix(), 1, 0.82, 0)
+        UI.SetStatus(prefix .. TL("ST_PRICES_PHASE2", #need) .. prog .. UI.PriceTimeSuffix(), 1, 0.82, 0)
     else
         if missing > 0 then
             UI.SetStatus(prefix .. TL("ST_PARTIAL", #displayList, missing) .. UI.PriceTimeSuffix(), 1, 1, 0.6)
