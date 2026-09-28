@@ -76,21 +76,116 @@ function Core.SetHighlightEnabled(on)
     return db.highlight
 end
 
--- Configured macro name ("" = auto-detect by body).
-function Core.GetConfiguredMacroName()
+-- Rules live in db.rules: macro name -> its own trigger set ("" = auto rule).
+-- A rule is active when at least one trigger is on; rules with nothing on are removed.
+
+local function triggerOrder()
+    return Config.INSTANCE_ORDER or { "party", "raid", "scenario", "arena", "pvp" }
+end
+
+local function triggersActive(triggers)
+    if type(triggers) ~= "table" then return false end
+    for _, key in ipairs(triggerOrder()) do
+        if triggers[key] then return true end
+    end
+    return false
+end
+
+-- Triggers table for a rule ("" = auto), or nil when there is no rule.
+function Core.GetRule(name)
     local db = _G.CombatLogReminderDB
-    if db and type(db.macroName) == "string" and db.macroName ~= "" then return db.macroName end
+    if not db or type(db.rules) ~= "table" then return nil end
+    local rule = db.rules[(type(name) == "string") and name or ""]
+    if type(rule) ~= "table" then return nil end
+    return rule
+end
+
+-- Set one trigger of a rule; creates the rule on demand, deletes it when all off.
+-- Returns the triggers table, or nil when the rule was removed/never existed.
+function Core.SetRuleTrigger(name, key, on)
+    local db = _G.CombatLogReminderDB or Addon.EnsureDB()
+    if type(db.rules) ~= "table" then db.rules = {} end
+    name = (type(name) == "string") and name or ""
+    if on then
+        local rule = db.rules[name]
+        if type(rule) ~= "table" then
+            rule = {}
+            db.rules[name] = rule
+        end
+        rule[key] = true
+        return rule
+    end
+    local rule = db.rules[name]
+    if type(rule) == "table" then
+        rule[key] = false
+        for _, k in ipairs(triggerOrder()) do
+            if rule[k] then return rule end
+        end
+        db.rules[name] = nil
+    end
     return nil
 end
 
-function Core.SetConfiguredMacroName(name)
+-- Ensure a rule exists (slash quick-add). New rules start with default triggers.
+function Core.EnsureRule(name)
     local db = _G.CombatLogReminderDB or Addon.EnsureDB()
-    if type(name) ~= "string" or name == "" then
-        db.macroName = ""
-    else
-        db.macroName = name
+    if type(db.rules) ~= "table" then db.rules = {} end
+    name = (type(name) == "string") and name or ""
+    local rule = db.rules[name]
+    if type(rule) ~= "table" then
+        rule = {}
+        for _, key in ipairs(triggerOrder()) do
+            rule[key] = Config.INSTANCE_TYPES[key] and true or false
+        end
+        db.rules[name] = rule
     end
-    return db.macroName
+    return rule
+end
+
+-- All active rules in display order: auto first, then by macro list order.
+-- Returns an array of { name, triggers }.
+function Core.ListActiveRules()
+    local list, seen = {}, {}
+    local function consider(key)
+        if seen[key] then return end
+        seen[key] = true
+        local triggers = Core.GetRule(key)
+        if triggersActive(triggers) then
+            list[#list + 1] = { name = key, triggers = triggers }
+        end
+    end
+    consider("")
+    for _, m in ipairs(Core.GetAllMacros()) do
+        consider(m.name)
+    end
+    return list
+end
+
+-- Full macro list for the settings picker.
+-- Returns an array of { index, name, icon, body, perCharacter }.
+function Core.GetAllMacros()
+    local macros = {}
+    if type(_G.GetNumMacros) ~= "function" or type(_G.GetMacroInfo) ~= "function" then
+        return macros
+    end
+    local ok, numGlobal, numPerChar = pcall(_G.GetNumMacros)
+    if not ok then return macros end
+    numGlobal = tonumber(numGlobal) or 0
+    numPerChar = tonumber(numPerChar) or 0
+    -- General macros 1..numGlobal; per-character macros 121..120+numPerChar.
+    local ranges = { { 1, numGlobal, false }, { 121, 120 + numPerChar, true } }
+    for _, range in ipairs(ranges) do
+        for index = range[1], range[2] do
+            local okInfo, name, icon, body = pcall(_G.GetMacroInfo, index)
+            if okInfo and name and name ~= "" then
+                macros[#macros + 1] = {
+                    index = index, name = name, icon = icon,
+                    body = body, perCharacter = range[3],
+                }
+            end
+        end
+    end
+    return macros
 end
 
 -- Both matchers take (name, body): scan() passes both, extra args are ignored.
@@ -112,22 +207,9 @@ local function nameMatches(name)
     return false
 end
 
--- Locate the player's combat-log macro. Returns index, name, icon, body -- or nil.
--- First by the configured name (GetMacroIndexByName), otherwise by scanning the macro
--- list for a combatlog-like body or one of the known macro names.
-function Core.FindCombatLogMacro()
-    local wanted = Core.GetConfiguredMacroName()
-    if wanted then
-        if type(_G.GetMacroIndexByName) ~= "function" or type(_G.GetMacroInfo) ~= "function" then
-            return nil
-        end
-        local okIdx, index = pcall(_G.GetMacroIndexByName, wanted)
-        if not okIdx or not index or index == 0 then return nil end
-        local okInfo, name, icon, body = pcall(_G.GetMacroInfo, index)
-        if not okInfo or not name or name == "" then return nil end
-        return index, name, icon, body
-    end
-
+-- Pure auto-detect (no configured name): exact name match first, then body scan.
+-- Returns index, name, icon, body -- or nil.
+function Core.AutoDetectMacro()
     if type(_G.GetNumMacros) ~= "function" or type(_G.GetMacroInfo) ~= "function" then return nil end
     local okCount, numGlobal, numPerChar = pcall(_G.GetNumMacros)
     if not okCount then return nil end
@@ -153,6 +235,56 @@ function Core.FindCombatLogMacro()
     return scan(bodyMatches)
 end
 
+-- Resolve one rule to a live macro. "" = auto-detect, otherwise an exact name lookup.
+-- Returns index, name, icon, body -- or nil (macro missing on this character).
+function Core.ResolveRuleMacro(ruleName)
+    ruleName = (type(ruleName) == "string") and ruleName or ""
+    if ruleName == "" then return Core.AutoDetectMacro() end
+    if type(_G.GetMacroIndexByName) ~= "function" or type(_G.GetMacroInfo) ~= "function" then
+        return nil
+    end
+    local okIdx, index = pcall(_G.GetMacroIndexByName, ruleName)
+    if not okIdx or not index or index == 0 then return nil end
+    local okInfo, name, icon, body = pcall(_G.GetMacroInfo, index)
+    if not okInfo or not name or name == "" then return nil end
+    return index, name, icon, body
+end
+
+-- Rules matching an instance type, auto first then macro-list order, as live macros.
+-- Returns an array of { key, index, name, icon }. Unresolvable rules are skipped
+-- (e.g. a per-character macro on another character).
+function Core.FindMatchingRules(instanceType)
+    local found, seen = {}, {}
+    if not instanceType then return found end
+    local function consider(key)
+        if seen[key] then return end
+        seen[key] = true
+        local rule = Core.GetRule(key)
+        if type(rule) == "table" and rule[instanceType] then
+            local index, name, icon = Core.ResolveRuleMacro(key)
+            if index and name then
+                found[#found + 1] = { key = key, index = index, name = name, icon = icon }
+            end
+        end
+    end
+    consider("")
+    for _, m in ipairs(Core.GetAllMacros()) do
+        consider(m.name)
+    end
+    return found
+end
+
+-- First active rule resolved to a live macro (for /clr test). Returns a match or nil.
+function Core.GetFirstActiveMacro()
+    for _, rule in ipairs(Core.ListActiveRules()) do
+        local index, name, icon = Core.ResolveRuleMacro(rule.name)
+        if index and name then
+            return { key = rule.name, index = index, name = name, icon = icon }
+        end
+    end
+    return nil
+end
+
 -- Action slots (1..180) that hold the given macro. Uses the documented GetActionInfo.
 function Core.FindMacroActionSlots(macroIndex)
     local slots = {}
@@ -166,14 +298,13 @@ function Core.FindMacroActionSlots(macroIndex)
     return slots
 end
 
--- Returns instanceType, name, instanceID when the player is inside a watched instance,
--- otherwise nil. instanceType comes from IsInInstance(); name/instanceID from GetInstanceInfo().
+-- Returns instanceType, name, instanceID when the player is inside an instance,
+-- otherwise nil. Trigger filtering is per-rule (see FindMatchingRules), not here.
 function Core.GetCurrentInstance()
     if type(_G.IsInInstance) ~= "function" then return nil end
     local ok, isInstance, instanceType = pcall(_G.IsInInstance)
     if not ok or not isInstance then return nil end
     if not instanceType or instanceType == "" or instanceType == "none" then return nil end
-    if not Config.INSTANCE_TYPES[instanceType] then return nil end
 
     local name, instanceID
     if type(_G.GetInstanceInfo) == "function" then
@@ -206,6 +337,12 @@ function Core.OnEnterWorld()
         return false
     end
 
+    local matches = Core.FindMatchingRules(instanceType)
+    if #matches == 0 then
+        Core._lastInstanceKey = key
+        return false
+    end
+
     local enabled = Core.IsLoggingEnabled()
     if enabled == nil then
         -- Unknown (rate limited / API missing): never warn on a guess; retry on the next event.
@@ -220,6 +357,11 @@ function Core.OnEnterWorld()
     if now - Core._lastWarnAt < 10 then return false end
     Core._lastWarnAt = now
 
-    if Addon.UI then Addon.UI.ShowAlert(name or instanceType) end
+    -- One alert per entry: the first matching rule wins. The rest are only logged.
+    if #matches > 1 then
+        Addon.Log("INFO", "Core", "%d rules match %s, showing the first (%s)",
+            #matches, tostring(instanceType), tostring(matches[1].name))
+    end
+    if Addon.UI then Addon.UI.ShowAlert(name or instanceType, matches[1]) end
     return true
 end

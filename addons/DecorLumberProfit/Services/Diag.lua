@@ -25,6 +25,8 @@ local function LPrefix(ok)
 end
 
 local function Now()
+    local Addon = _G.DecorLumberProfit
+    if Addon and Addon.Now then return Addon.Now() end
     if _G.time then
         local ok, t = pcall(_G.time)
         if ok and type(t) == "number" then return t end
@@ -33,6 +35,8 @@ local function Now()
 end
 
 local function CountTable(t)
+    local Addon = _G.DecorLumberProfit
+    if Addon and Addon.CountTable then return Addon.CountTable(t) end
     if type(t) ~= "table" then return 0 end
     local c = 0
     for _ in pairs(t) do c = c + 1 end

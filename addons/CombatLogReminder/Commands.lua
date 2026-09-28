@@ -19,18 +19,14 @@ local function stateText()
     return L.ST_LOGGING_OFF
 end
 
-local function printMacroStatus()
-    local configured = Core.GetConfiguredMacroName()
-    if configured then
-        say(TL("ST_MACRO_SET", configured))
+local function printRules()
+    local rules = Core.ListActiveRules()
+    if #rules == 0 then
+        say(L.ST_RULES_NONE)
     else
-        say(L.ST_MACRO_AUTO)
-    end
-    local index, name = Core.FindCombatLogMacro()
-    if index and name then
-        say(TL("ST_MACRO_SET", name))
-    else
-        say(L.ST_MACRO_NONE)
+        for _, rule in ipairs(rules) do
+            say(TL("ST_RULE_SET", UI.RuleDisplayName(rule.name), UI.RuleSummary(rule.name)))
+        end
     end
     say(L.ST_MACRO_USAGE)
 end
@@ -78,21 +74,29 @@ local function registerSlash()
                 say(L.ST_ENABLE_FAILED)
             end
         elseif lower == "test" then
-            UI.ShowAlert(L.TEST_INSTANCE)
+            UI.ShowAlert(L.TEST_INSTANCE, Core.GetFirstActiveMacro())
             say(L.ST_TEST)
+        elseif lower == "config" or lower == "options" or lower == "settings" then
+            UI.ToggleConfig()
         elseif lower == "macro" then
-            printMacroStatus()
+            printRules()
         elseif lower:match("^macro%s") then
             local name = msg:match("^%a+%s+(.*)$") or ""
             name = name:gsub("^%s+", ""):gsub("%s+$", "")
             if name:lower() == "auto" then
-                Core.SetConfiguredMacroName("")
-                say(L.ST_MACRO_AUTO)
+                local rule = Core.GetRule("")
+                if rule then
+                    say(TL("ST_RULE_SET", UI.RuleDisplayName(""), UI.RuleSummary("")))
+                else
+                    say(L.ST_RULES_NONE)
+                end
+                say(L.ST_MACRO_USAGE)
             elseif name == "" then
-                printMacroStatus()
+                printRules()
             else
-                Core.SetConfiguredMacroName(name)
-                say(TL("ST_MACRO_SET", name))
+                -- Quick-add: a new rule starts with the default trigger set.
+                Core.EnsureRule(name)
+                say(TL("ST_RULE_SET", UI.RuleDisplayName(name), UI.RuleSummary(name)))
             end
         else
             say(L.PRINT_HELP)
@@ -105,6 +109,7 @@ frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_LOGIN")
 frame:RegisterEvent("PLAYER_ENTERING_WORLD")
 frame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+frame:RegisterEvent("UPDATE_MACROS")
 frame:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" then
         if arg1 ~= Addon.NAME then return end
@@ -115,6 +120,9 @@ frame:SetScript("OnEvent", function(_, event, arg1)
         Core.OnEnterWorld()
     elseif event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
         Core.OnEnterWorld()
+    elseif event == "UPDATE_MACROS" then
+        -- The addon never edits macros itself, so this is always an external change.
+        if UI._config and UI._config:IsShown() then UI.RefreshConfig() end
     end
 end)
 

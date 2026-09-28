@@ -9,6 +9,8 @@ local Store = DecorLumberProfitStore
 Store.RECIPE_CAP = 1000 -- кап таблицы recipes (EnforceCap режет только timestamped, сверх капа — самые старые)
 
 local function Now()
+    local Addon = _G.DecorLumberProfit
+    if Addon and Addon.Now then return Addon.Now() end
     if _G.time then
         local ok, t = pcall(_G.time)
         if ok and type(t) == "number" then return t end
@@ -25,6 +27,8 @@ local function CurrentPlayer()
 end
 
 local function RealmContext()
+    local Addon = _G.DecorLumberProfit
+    if Addon and Addon.RealmContext then return Addon.RealmContext() end
     local normalized, display
     if _G.GetNormalizedRealmName then
         local ok, value = pcall(_G.GetNormalizedRealmName)
@@ -106,6 +110,13 @@ local function EnsureTables()
     DecorLumberProfitDB.knownRecipes = DecorLumberProfitDB.knownRecipes or {}
     DecorLumberProfitDB.recipes = DecorLumberProfitDB.recipes or {}
     DecorLumberProfitDB.settings = DecorLumberProfitDB.settings or {}
+    -- Кнопка у миникарты (UI/Minimap.lua): угол/видимость, дефолт — показана.
+    -- Аддитивно, без бампа DB_SCHEMA (как minimap в MacrosIconSwitcher).
+    DecorLumberProfitDB.minimap = DecorLumberProfitDB.minimap or {}
+    if DecorLumberProfitDB.minimap.hidden == nil then DecorLumberProfitDB.minimap.hidden = false end
+    if type(DecorLumberProfitDB.minimap.angle) ~= "number" then
+        DecorLumberProfitDB.minimap.angle = math.rad(-80)
+    end
     DecorLumberProfitCharDB = DecorLumberProfitCharDB or {}
     DecorLumberProfitCharDB.seenRecipes = DecorLumberProfitCharDB.seenRecipes or {}
 end

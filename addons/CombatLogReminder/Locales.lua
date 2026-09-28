@@ -24,15 +24,38 @@ CombatLogReminderLocale = {
         ST_SOUND_OFF = "Alert sound: OFF",
         ST_HIGHLIGHT_ON = "Action bar highlight: ON",
         ST_HIGHLIGHT_OFF = "Action bar highlight: OFF",
-        ST_MACRO_SET = "Macro: %s",
-        ST_MACRO_AUTO = "Macro: auto-detect by body",
-        ST_MACRO_NONE = "Combat-log macro not found: the built-in Enable button is used.",
-        ST_MACRO_USAGE = "Usage: /clr macro <name> - pick the macro | /clr macro auto - auto-detect",
+        ST_RULE_SET = "Rule: %s [%s]",
+        ST_RULES_NONE = "No active rules. Use /clr config or /clr macro <name>.",
+        ST_MACRO_USAGE = "Usage: /clr macro - list rules | /clr macro <name> - add rule | /clr macro auto - show auto rule",
         ST_TEST = "Test alert shown.",
 
         TEST_INSTANCE = "Test Dungeon",
 
-        PRINT_HELP = "Commands: /clr status | /clr on|off - dungeon check | /clr sound on|off | /clr highlight on|off | /clr macro <name>|auto | /clr enable - turn combat log on | /clr test - show test alert | /clr help",
+        CFG_TITLE = "CombatLogReminder — Settings",
+        CFG_TRIGGER = "Remind when entering",
+        CFG_MACRO = "Macro to remind about",
+        CFG_OTHER = "Other",
+        CFG_MACRO_AUTO = "Auto (by body/name)",
+        CFG_TAG_CHAR = "(char)",
+        CFG_SOUND = "Alert sound",
+        CFG_HIGHLIGHT = "Action button highlight",
+
+        TRIGGER_PARTY = "Dungeon (party)",
+        TRIGGER_RAID = "Raid",
+        TRIGGER_SCENARIO = "Scenario",
+        TRIGGER_ARENA = "Arena",
+        TRIGGER_PVP = "Battleground",
+
+        TR_SHORT_PARTY = "D",
+        TR_SHORT_RAID = "R",
+        TR_SHORT_SCENARIO = "Sc",
+        TR_SHORT_ARENA = "A",
+        TR_SHORT_PVP = "BG",
+
+        BTN_TEST = "Test",
+        BTN_CLOSE = "Close",
+
+        PRINT_HELP = "Commands: /clr status | /clr config - settings | /clr on|off - dungeon check | /clr sound on|off | /clr highlight on|off | /clr macro <name>|auto | /clr enable - turn combat log on | /clr test - show test alert | /clr help",
     },
     ruRU = {
         ALERT_TITLE = "Журнал боя выключен",
@@ -55,15 +78,38 @@ CombatLogReminderLocale = {
         ST_SOUND_OFF = "Звук уведомления: ВЫКЛ",
         ST_HIGHLIGHT_ON = "Подсветка кнопки на панели: ВКЛ",
         ST_HIGHLIGHT_OFF = "Подсветка кнопки на панели: ВЫКЛ",
-        ST_MACRO_SET = "Макрос: %s",
-        ST_MACRO_AUTO = "Макрос: авто-определение по телу",
-        ST_MACRO_NONE = "Макрос журнала боя не найден: используется встроенная кнопка «Включить».",
-        ST_MACRO_USAGE = "Использование: /clr macro <имя> — выбрать макрос | /clr macro auto — авто-определение",
+        ST_RULE_SET = "Правило: %s [%s]",
+        ST_RULES_NONE = "Нет активных правил. Используй /clr config или /clr macro <имя>.",
+        ST_MACRO_USAGE = "Использование: /clr macro — список правил | /clr macro <имя> — добавить правило | /clr macro auto — показать авто-правило",
         ST_TEST = "Тестовое уведомление показано.",
 
         TEST_INSTANCE = "Тестовое подземелье",
 
-        PRINT_HELP = "Команды: /clr status | /clr on|off — проверка при входе | /clr sound on|off | /clr highlight on|off | /clr macro <имя>|auto | /clr enable — включить журнал боя | /clr test — тестовое уведомление | /clr help",
+        CFG_TITLE = "CombatLogReminder — настройки",
+        CFG_TRIGGER = "Напоминать при входе в",
+        CFG_MACRO = "Макрос, о котором напоминать",
+        CFG_OTHER = "Прочее",
+        CFG_MACRO_AUTO = "Авто (по телу/имени)",
+        CFG_TAG_CHAR = "(перс.)",
+        CFG_SOUND = "Звук уведомления",
+        CFG_HIGHLIGHT = "Подсветка кнопки на панели",
+
+        TRIGGER_PARTY = "Подземелье (группа)",
+        TRIGGER_RAID = "Рейд",
+        TRIGGER_SCENARIO = "Сценарий",
+        TRIGGER_ARENA = "Арена",
+        TRIGGER_PVP = "Поле боя",
+
+        TR_SHORT_PARTY = "П",
+        TR_SHORT_RAID = "Р",
+        TR_SHORT_SCENARIO = "С",
+        TR_SHORT_ARENA = "А",
+        TR_SHORT_PVP = "ПБ",
+
+        BTN_TEST = "Проверить",
+        BTN_CLOSE = "Закрыть",
+
+        PRINT_HELP = "Команды: /clr status | /clr config — настройки | /clr on|off — проверка при входе | /clr sound on|off | /clr highlight on|off | /clr macro <имя>|auto | /clr enable — включить журнал боя | /clr test — тестовое уведомление | /clr help",
     },
 }
 

@@ -33,7 +33,15 @@ local previewTargets = {}
 
 local FRAME = nil
 
-local function Now() return time() end
+local function Now()
+    local Addon = _G.DecorLumberProfit
+    if Addon and Addon.Now then return Addon.Now() end
+    if _G.time then
+        local ok, t = pcall(_G.time)
+        if ok and type(t) == "number" then return t end
+    end
+    return 0
+end
 
 local function CfgNumber(key, fallback)
     local v = DecorLumberProfitConfig and DecorLumberProfitConfig.AUCTION and DecorLumberProfitConfig.AUCTION[key]
@@ -45,6 +53,8 @@ local function GetDelay() return CfgNumber("QUERY_DELAY", 0.65) end
 local function GetQueueCap() return CfgNumber("MAX_QUEUE", 400) end
 
 local function RealmContext()
+    local Addon = _G.DecorLumberProfit
+    if Addon and Addon.RealmContext then return Addon.RealmContext() end
     local key, name
     if _G.GetNormalizedRealmName then
         local ok, value = pcall(_G.GetNormalizedRealmName)

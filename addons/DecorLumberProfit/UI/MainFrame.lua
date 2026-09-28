@@ -65,6 +65,54 @@ local function CreateMainFrame()
     title:SetPoint("TOP", 0, -14)
     title:SetText(L.TITLE)
 
+    -- Круглая иконка аддона слева в шапке (как у KeystoneLoot): портрет с золотой каймой.
+    -- Клик — свернуть/развернуть (тот же UI.ToggleMinimized, тултип как у кнопки «–»).
+    -- Кайма asset-free: сплошной золотой диск (SetColorTexture) под круглой иконкой
+    -- (фирменная маска Blizzard TempPortraitAlphaMask), иконка 44px на диске 52px —
+    -- ровная 4px кайма. Внешних кольцевых текстур и подсветки ховера нет специально:
+    -- TrackingBorder на малом размере давал артефакты. Все вызовы за гардами:
+    -- без масок — квадрат на квадрате (фолбэк) + WARN в Diag (п.6 AGENTS).
+    local titleIcon = CreateFrame("Button", nil, f)
+    titleIcon:SetSize(52, 52)
+    titleIcon:SetPoint("TOPLEFT", 10, -8)
+    titleIcon:RegisterForClicks("LeftButtonUp")
+    local goldDisc = titleIcon:CreateTexture(nil, "BACKGROUND")
+    goldDisc:SetSize(52, 52)
+    goldDisc:SetPoint("CENTER", titleIcon, "CENTER", 0, 0)
+    goldDisc:SetColorTexture(1, 0.82, 0, 1)
+    local iconTex = titleIcon:CreateTexture(nil, "ARTWORK")
+    iconTex:SetSize(44, 44)
+    iconTex:SetPoint("CENTER", titleIcon, "CENTER", 0, 0)
+    do
+        local mc = DecorLumberProfitConfig.MINIMAP or {}
+        iconTex:SetTexture(mc.ICON or mc.FALLBACK_ICON or 134400)
+    end
+    local function maskCircle(tex)
+        if not (titleIcon.CreateMaskTexture and tex and tex.AddMaskTexture) then return false end
+        local okM, mask = pcall(titleIcon.CreateMaskTexture, titleIcon)
+        if not (okM and mask) then return false end
+        local okT = pcall(mask.SetTexture, mask, "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask")
+        local okP = pcall(mask.SetAllPoints, mask, tex)
+        local okA = pcall(tex.AddMaskTexture, tex, mask)
+        return (okT and okP and okA) and true or false
+    end
+    if not (maskCircle(goldDisc) and maskCircle(iconTex)) then
+        local DLP = _G.DecorLumberProfit
+        if DLP and DLP.Log then DLP.Log("WARN", "MainFrame", "title icon mask unavailable, square fallback") end
+    end
+    titleIcon:SetScript("OnClick", function() UI.ToggleMinimized() end)
+    titleIcon:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(L.TITLE)
+        if UI.IsMinimized and UI.IsMinimized() then
+            GameTooltip:AddLine(L.TIP_EXPAND, 1, 1, 1)
+        else
+            GameTooltip:AddLine(L.TIP_MINIMIZE, 1, 1, 1)
+        end
+        GameTooltip:Show()
+    end)
+    titleIcon:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
     -- Кнопка закрытия (X)
     local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", -6, -6)
@@ -94,7 +142,7 @@ local function CreateMainFrame()
     -- Панель кнопок
     local btnRefresh = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
     btnRefresh:SetSize(150, 22)
-    btnRefresh:SetPoint("TOPLEFT", 18, -38)
+    btnRefresh:SetPoint("TOPLEFT", 68, -38)
     btnRefresh:SetText(L.BTN_REFRESH)
     btnRefresh:SetScript("OnClick", function() UI.RebuildRecipeList(true) end)
     btnRefresh:SetScript("OnEnter", function(self)
@@ -164,10 +212,11 @@ local function CreateMainFrame()
     end)
     btnTop:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-    -- Чекбокс «Скрыть неизученное» — в заголовке окна (слева), подпись справа от галочки
+    -- Чекбокс «Скрыть неизученное» — в заголовке окна (слева, подпись справа от галочки;
+    -- x=68: левее круглая иконка шапки 52px)
     local chkHide = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
     chkHide:SetSize(24, 24)
-    chkHide:SetPoint("TOPLEFT", 16, -10)
+    chkHide:SetPoint("TOPLEFT", 68, -10)
     if chkHide.Text then
         chkHide.Text:ClearAllPoints()
         chkHide.Text:SetPoint("LEFT", chkHide, "RIGHT", 2, 0)

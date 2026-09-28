@@ -173,7 +173,14 @@ end
 -- Очистка таблицы + общей базы (для кнопки и /dlp clear)
 function UI.ClearAll()
     UI._currentRecipes = {}
-    table.wipe(UI._displayList)
+    local Addon = _G.DecorLumberProfit
+    if Addon and Addon.Wipe then
+        Addon.Wipe(UI._displayList)
+    elseif table.wipe then
+        table.wipe(UI._displayList)
+    else
+        UI._displayList = {}
+    end
     UI._lastRowCount = nil
     UI._topMode = false
     if UI.btnTop then UI.btnTop:SetText(L.BTN_TOP) end

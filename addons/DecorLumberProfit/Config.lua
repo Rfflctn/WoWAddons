@@ -41,6 +41,15 @@ DecorLumberProfitConfig.UI = {
     MAX_ROWS = 50,
 }
 
+-- Кнопка у миникарты (UI/Minimap.lua, порт из MacrosIconSwitcher).
+-- ICON — своя иконка аддона: файл Media/Icon.tga (конверт приложенной картинки,
+-- клиент не грузит PNG/JPG). FALLBACK_ICON — FileDataID до появления файла.
+DecorLumberProfitConfig.MINIMAP = {
+    PADDING = 4, -- зазор между краем миникарты и кнопкой (радиус динамический: ширина карты / 2 + PADDING)
+    ICON = "Interface\\AddOns\\DecorLumberProfit\\Media\\Icon.tga",
+    FALLBACK_ICON = 134400,
+}
+
 -- Справочник API
 DecorLumberProfitConfig.API_CHECKLIST = {
     professions = {

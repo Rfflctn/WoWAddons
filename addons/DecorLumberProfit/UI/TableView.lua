@@ -6,6 +6,15 @@ local UI = _G.DecorLumberProfitUI or {}
 local L = DecorLumberProfitL10n.L
 local TL = DecorLumberProfitL10n.TL
 
+local function WipeTable(t)
+    local Addon = _G.DecorLumberProfit
+    if Addon and Addon.Wipe then return Addon.Wipe(t) end
+    if table.wipe then return table.wipe(t) end
+    if _G.wipe then return _G.wipe(t) end
+    for k in pairs(t or {}) do t[k] = nil end
+    return t
+end
+
 -- Общее описание колонок таблицы (ширины для заголовка и строк)
 -- Порядок = порядок в таблице. ahQty — конкуренция: сколько штук/лотів output на АХ.
 local COLUMNS = {
@@ -654,8 +663,12 @@ local function SortPairs(pairs)
         else
             r = tostring(va) < tostring(vb)
         end
-        if UI._sortDesc then return not r and va ~= vb end
-        return r
+        if va ~= vb then
+            if UI._sortDesc then return not r end
+            return r
+        end
+        -- Вторичный ключ (по имени) для стабильности порядка одинаковых значений
+        return (a.rec.name or "") < (b.rec.name or "")
     end)
 end
 
@@ -1262,7 +1275,7 @@ function UI.RefreshTable()
         UI.SetStatus(TL("ST_PRUNED", removed), 1, 0.7, 0.2)
     end
     if #currentRecipes == 0 then
-        table.wipe(displayList)
+        WipeTable(displayList)
         RenderEmpty(L.ST_EMPTY_TABLE)
         UI._lastRowCount = 0
         return
@@ -1270,7 +1283,7 @@ function UI.RefreshTable()
 
     local workRecipes, hiddenCount = UI.GetPriceScanRecipes()
     if #workRecipes == 0 then
-        table.wipe(displayList)
+        WipeTable(displayList)
         RenderEmpty(TL("ST_ALL_HIDDEN", hiddenCount))
         UI._lastRowCount = 0
         return
@@ -1283,7 +1296,7 @@ function UI.RefreshTable()
     local arr = UI._topMode and ComputeTopPairs(priceMap, workRecipes) or ComputePairs(workRecipes, priceMap)
     SortPairs(arr)
 
-    table.wipe(displayList)
+    WipeTable(displayList)
     for i, p in ipairs(arr) do
         displayList[i] = p
     end

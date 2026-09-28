@@ -14,12 +14,24 @@ CombatLogReminderConfig.INSTANCE_TYPES = {
     pvp = false,
 }
 
+-- Display/migration order for the trigger keys above.
+CombatLogReminderConfig.INSTANCE_ORDER = { "party", "raid", "scenario", "arena", "pvp" }
+
 CombatLogReminderConfig.UI = {
-    WIDTH = 480,
-    HEIGHT = 156,
-    TOP_OFFSET = 150, -- distance from the top of the screen
-    ALERT_SECONDS = 20, -- auto-hide delay
+    WIDTH = 460,
+    HEIGHT = 340,
+    CENTER_X = 0, -- alert anchor: middle of the screen
+    CENTER_Y = 100,
+    MACRO_SIZE = 116, -- square button; the icon inside is exactly 100x100 (8px inset)
     BUTTON_WIDTH = 170,
+    ALERT_SECONDS = 20, -- auto-hide delay
+}
+
+CombatLogReminderConfig.SETTINGS = {
+    WIDTH = 400,
+    HEIGHT = 500,
+    ROW_H = 26, -- macro picker row height
+    LIST_H = 170, -- macro picker list height
 }
 
 -- The player's own combat-log macro. When the saved macroName (DB) is empty the addon
@@ -56,9 +68,10 @@ CombatLogReminderConfig.SOUND = {
 }
 
 CombatLogReminderConfig.COLORS = {
-    TITLE = { 1.00, 0.35, 0.35 },
-    TEXT  = { 1.00, 1.00, 1.00 },
-    HINT  = { 0.85, 0.85, 0.85 },
-    OK    = { 0.20, 0.90, 0.30 },
-    ERR   = { 1.00, 0.35, 0.35 },
+    TITLE  = { 1.00, 0.35, 0.35 },
+    HEADER = { 1.00, 0.82, 0.00 },
+    TEXT   = { 1.00, 1.00, 1.00 },
+    HINT   = { 0.85, 0.85, 0.85 },
+    OK     = { 0.20, 0.90, 0.30 },
+    ERR    = { 1.00, 0.35, 0.35 },
 }

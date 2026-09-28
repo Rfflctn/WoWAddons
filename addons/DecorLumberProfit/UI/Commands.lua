@@ -2,6 +2,7 @@
 -- Слэш-команды и события клиента (Этап 8). Логики нет — только диспетчеризация в UI.*/Services.*.
 
 local UI = _G.DecorLumberProfitUI or {}
+local Addon = _G.DecorLumberProfit
 local L = DecorLumberProfitL10n.L
 local TL = DecorLumberProfitL10n.TL
 
@@ -37,6 +38,11 @@ initFrame:SetScript("OnEvent", function(self, event, arg1, arg2)
         if UI.LoadColumnVisibility then UI.LoadColumnVisibility() end
         if UI.LoadRowHeight then UI.LoadRowHeight() end
         UI.RegisterPopups()
+        -- Кнопка у миникарты + Addon Compartment (UI/Minimap.lua, порт из MIS).
+        if Addon and Addon.Minimap then
+            Addon.Minimap.Ensure()
+            Addon.Minimap.RegisterCompartment()
+        end
 
         SLASH_DECORLUMBERPROFIT1 = "/dlp"
         SLASH_DECORLUMBERPROFIT2 = "/lp"
@@ -93,6 +99,27 @@ initFrame:SetScript("OnEvent", function(self, event, arg1, arg2)
                 else
                     print(L.PREFIX_ERR .. L.PRINT_LOCALE_USAGE)
                 end
+            elseif msg == "minimap" then
+                local Mm = Addon and Addon.Minimap
+                if Mm then
+                    print(L.PREFIX_OK .. TL("PRINT_MINIMAP_SET", (Mm.IsHidden() and "off" or "on")))
+                else
+                    print(L.PREFIX_ERR .. L.PRINT_MINIMAP_USAGE)
+                end
+            elseif msg == "minimap on" or msg == "minimap show" then
+                local Mm = Addon and Addon.Minimap
+                if Mm then Mm.SetHidden(false) end
+                print(L.PREFIX_OK .. TL("PRINT_MINIMAP_SET", "on"))
+            elseif msg == "minimap off" or msg == "minimap hide" then
+                local Mm = Addon and Addon.Minimap
+                if Mm then Mm.SetHidden(true) end
+                print(L.PREFIX_OK .. TL("PRINT_MINIMAP_SET", "off"))
+            elseif msg == "minimap toggle" then
+                local Mm = Addon and Addon.Minimap
+                if Mm then Mm.Toggle() end
+                print(L.PREFIX_OK .. TL("PRINT_MINIMAP_SET", (Mm and Mm.IsHidden() and "off" or "on")))
+            elseif msg:find("^minimap") then
+                print(L.PREFIX_ERR .. L.PRINT_MINIMAP_USAGE)
             elseif msg == "debug" or msg == "debug status" then
                 local D = _G.DecorLumberProfitDiag
                 if D and D.PrintStatus then D.PrintStatus() else print(L.PREFIX_ERR .. "Diag missing") end
@@ -168,6 +195,7 @@ initFrame:SetScript("OnEvent", function(self, event, arg1, arg2)
         -- Флаг _loadedFromDB внутри LoadFromDB: при холодном кэше предметов всё уходит
         -- в pending и загрузка даст 0 — тогда флаг не ставится и OnShow повторит попытку.
         UI.LoadFromDB()
+        if Addon and Addon.Minimap then Addon.Minimap.Ensure() end
 
     elseif event == "NEW_RECIPE_LEARNED" then
         local recipeID = arg1

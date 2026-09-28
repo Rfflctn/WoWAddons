@@ -2,10 +2,12 @@
 ## Title: DecorLumberProfit
 ## Notes: Калькулятор рентабельности рецептов с древесиной (ru/en). Считает себестоимость, прибыль и макс. цену древесины по данным аукциона.
 ## Author: Muse Spark
-## Version: 2.6.0
+## Version: 2.7.2
+## Category: Auctions
+## Category-ruRU: Аукционы
 ## SavedVariables: DecorLumberProfitDB
 ## SavedVariablesPerCharacter: DecorLumberProfitCharDB
-## IconTexture: 134400
+## IconTexture: Interface\AddOns\DecorLumberProfit\Media\Icon.tga
 
 Locales.lua
 Init.lua
@@ -25,5 +27,6 @@ UI\TableView.lua
 UI\Actions.lua
 UI\MainFrame.lua
 UI\Popups.lua
+UI\Minimap.lua
 UI\Commands.lua
 Services\Diag.lua
