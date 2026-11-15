@@ -7,6 +7,7 @@
 + код аддона в `addons/DecorLumberProfit/` (TOC + 20×Lua: Init, Config, Core, UI, Locales + Data/Wood + Services/ItemInfo, Recipes, Store, Economy, Prices, Diag + Util/Money + UI/Status, Tooltip, TableView, Actions, MainFrame, Popups, Commands; `DecorLumberProfitAuction` — legacy-алиас Prices).
 + второй аддон `addons/MacrosIconSwitcher/` (TOC + 6×Lua: Init, Config, Core, UI, Locales, Commands — смена иконок макросов по FileDataID, авто-применение при входе; свои `VERSION`/`DB_SCHEMA`/CHANGELOG, не связан с DecorLumberProfit).
 + третий аддон `addons/CombatLogReminder/` (TOC + 6×Lua: Locales, Init, Config, Core, UI, Commands — при входе в подземелье/рейд проверяет, включён ли журнал боя (`/combatlog`), и уведомляет; свои `VERSION`/`DB_SCHEMA`/CHANGELOG, не связан с остальными).
++ четвёртый аддон `addons/ProfessionsProfit/` (TOC + 6×Lua: Locales, Init, Config, Core, UI, Commands — для WoW Forever 1.60.1, interface 16001: переносит «Доход» Auctionator в строки списка рецептов окна профессии, расчёт только функциями Auctionator; свои `VERSION`/`DB_SCHEMA`/CHANGELOG, не связан с остальными).
 
 ## Карта источников (по убыванию приоритета)
 

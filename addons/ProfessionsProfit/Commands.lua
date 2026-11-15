@@ -1,0 +1,133 @@
+-- Commands.lua | ProfessionsProfit | WoW Forever 1.60.1 (interface 16001)
+-- Slash commands and client events. No profit logic here (see Core.lua / UI.lua).
+
+local Addon = _G.ProfessionsProfit
+local L10n = _G.ProfessionsProfitL10n
+local L = L10n.L
+local Core = Addon.Core
+local UI = Addon.UI
+
+local function statusText(enabled)
+    return enabled and L.ST_ON or L.ST_OFF
+end
+
+local function printStatus()
+    Addon.Log("INFO", L.CMD_STATUS, statusText(Addon.IsEnabled()))
+end
+
+local function itemName(itemID)
+    if type(itemID) ~= "number" then return "?" end
+    local getItemInfo = (_G.C_Item and C_Item.GetItemInfo) or _G.GetItemInfo
+    local name = type(getItemInfo) == "function" and getItemInfo(itemID) or nil
+    return string.format("%s (#%d)", tostring(name or "?"), itemID)
+end
+
+local function selectedRecipeInfo()
+    local frame = _G.ProfessionsFrame
+    local page = frame and frame.CraftingPage
+    local form = page and page.SchematicForm
+    if type(form) ~= "table" then return nil end
+    local getInfo = form.GetRecipeInfo
+    if type(getInfo) ~= "function" then return nil end
+    return Addon.SafeCall(getInfo, form)
+end
+
+-- Explains a single recipe: why a row can be empty and what Auctionator returns.
+local function printSelectedRecipe()
+    local info = selectedRecipeInfo()
+    if type(info) ~= "table" or type(info.recipeID) ~= "number" then
+        Addon.Log("INFO", L.DIAG_NONE_SELECTED)
+        return
+    end
+
+    Addon.Log("INFO", L.DIAG_SELECTED, tostring(info.name or "?"), info.recipeID)
+    local details, reason = Core.ComputeProfit(info.recipeID)
+    if not details then
+        Addon.Log("INFO", L.DIAG_ROW_HIDDEN, L10n.TL(reason or "REASON_ERROR"))
+        return
+    end
+
+    Addon.Log("INFO", L.DIAG_OUTPUT, details.outputLink or itemName(details.outputItemID))
+    Addon.Log("INFO", L.DIAG_OUTPUT_PRICE, Addon.FormatMoney(details.outputPrice))
+    Addon.Log("INFO", L.DIAG_COST, Addon.FormatMoney(details.cost))
+    Addon.Log("INFO", L.DIAG_PROFIT, Addon.FormatProfit(details.value, details.partial))
+    if #details.unpriced > 0 then
+        local parts = {}
+        for _, itemID in ipairs(details.unpriced) do
+            table.insert(parts, itemName(itemID))
+        end
+        Addon.Log("INFO", L.DIAG_UNPRICED, table.concat(parts, ", "))
+    end
+    if details.value <= 0 then
+        Addon.Log("INFO", L.DIAG_ROW_HIDDEN, L10n.TL("REASON_NEGATIVE"))
+    end
+end
+
+local function printDiagnostics()
+    local ready, reason = Core.GetStatus()
+    local reasonText = L.ST_YES
+    if not ready then reasonText = L10n.TL(reason or "REASON_AUCTIONATOR") end
+
+    Addon.Log("INFO", L.DIAG_TITLE)
+    Addon.Log("INFO", L.DIAG_VERSION, Addon.VERSION)
+    Addon.Log("INFO", L.DIAG_AUCTIONATOR, reasonText)
+    Addon.Log("INFO", L.DIAG_DB, (_G.Auctionator and type(Auctionator.Database) == "table")
+        and L.ST_YES or L.ST_NOT_READY)
+    Addon.Log("INFO", L.DIAG_RECIPE_LIST, UI.IsHooked() and L.ST_YES or L.ST_NOT_HOOKED)
+    Addon.Log("INFO", L.DIAG_ROWS, UI.RefreshVisibleRows() or 0)
+    printSelectedRecipe()
+end
+
+local function handleCommand(message)
+    message = (message or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+
+    if message == "" or message == "status" then
+        printStatus()
+    elseif message == "on" then
+        Addon.SetEnabled(true)
+        UI.RefreshVisibleRows()
+        Addon.Log("INFO", L.CMD_ON)
+    elseif message == "off" then
+        Addon.SetEnabled(false)
+        UI.RefreshVisibleRows()
+        Addon.Log("INFO", L.CMD_OFF)
+    elseif message == "debug" then
+        printDiagnostics()
+    else
+        Addon.Log("INFO", L.CMD_HELP)
+    end
+end
+
+SLASH_PROFESSIONSPROFIT1 = "/pp"
+SLASH_PROFESSIONSPROFIT2 = "/craftprofit"
+SlashCmdList["PROFESSIONSPROFIT"] = handleCommand
+
+local frame = CreateFrame("Frame")
+frame:RegisterEvent("ADDON_LOADED")
+frame:RegisterEvent("PLAYER_LOGIN")
+frame:RegisterEvent("PLAYER_ENTERING_WORLD")
+frame:RegisterEvent("PLAYER_INTERACTION_MANAGER_FRAME_SHOW")
+frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+frame:RegisterEvent("SKILL_LINES_CHANGED")
+frame:SetScript("OnEvent", function(_, event, arg1)
+    if event == "ADDON_LOADED" then
+        if arg1 == Addon.NAME then
+            Addon.EnsureDB()
+            L10n.SetLocale(L10n.DetectLocale())
+        end
+        UI.TryHook()
+    elseif event == "PLAYER_LOGIN" then
+        Addon.EnsureDB()
+        if L10n.GetLocale() == nil then L10n.SetLocale(L10n.DetectLocale()) end
+        UI.TryHook()
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        UI.TryHook()
+    elseif event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" then
+        UI.TryHook()
+        UI.RequestRefresh()
+    elseif event == "GET_ITEM_INFO_RECEIVED" then
+        if UI.GetRecipeScrollBox() then UI.RequestRefresh() end
+    elseif event == "SKILL_LINES_CHANGED" then
+        if UI.GetRecipeScrollBox() then UI.RequestRefresh() end
+    end
+end)

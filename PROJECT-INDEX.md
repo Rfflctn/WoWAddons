@@ -13,6 +13,7 @@ opencode.json              # конфиг модели (lmstudio, локалка
 addons/DecorLumberProfit/   # основной аддон: калькулятор рентабельности (TOC + 20×Lua: см. §2)
 addons/MacrosIconSwitcher/  # второй аддон: смена иконок макросов (TOC + 6×Lua: см. §2.1)
 addons/CombatLogReminder/   # третий аддон: проверка журнала боя при входе в подземелье (TOC + 6×Lua: см. §2.2)
+addons/ProfessionsProfit/   # четвёртый аддон: «Доход» Auctionator в списке рецептов (WoW Forever 1.60.1, TOC + 6×Lua: см. §2.3)
 tools/                     # поиск API, проверки, тесты: run_tests.py + tests/test_*.py (12 сьютов)
 wiki-lua/                  # архив доков (~8 тыс. файлов) — СМ. ГЕЙТ В §1, по умолчанию НЕ трогать
 .temp/                     # временные рабочие файлы агента (см. AGENTS.md п.11), в git не коммитится
@@ -74,6 +75,20 @@ wiki-lua/                  # архив доков (~8 тыс. файлов) —
 - `addons/CombatLogReminder/Commands.lua` — `/clr` и `/combatlogreminder` (`status|config|on|off|sound on|off|highlight on|off|macro` — список правил, `macro <имя>` — добавить правило, `macro auto`, `enable|test|help`), события `ADDON_LOADED`/`PLAYER_LOGIN`/`PLAYER_ENTERING_WORLD`/`ZONE_CHANGED_NEW_AREA`/`UPDATE_MACROS` (обновление настроек при правке макросов).
 - `addons/CombatLogReminder/Locales.lua` — тексты enUS/ruRU (`L`/`TL`).
 - Проверки: общие скрипты привязаны к DecorLumberProfit и этот аддон не покрывают — нужен ручной smoke-test в клиенте (см. `addons/CombatLogReminder/README.md`).
+
+## 2.3 ProfessionsProfit (четвёртый аддон, WoW Forever 1.60.1)
+
+Независим от остальных: свой `VERSION`, `DB_SCHEMA` и CHANGELOG, общих таблиц нет.
+Клиент — Forever 1.60.1 (`interface 16001`), mainline-семейство; цены — из локального Auctionator.
+
+- `addons/ProfessionsProfit/ProfessionsProfit.toc` — `Interface: 16001, 120105`, `OptionalDeps: Auctionator`, порядок Lua: Locales → Init → Config → Core → UI → Commands.
+- `addons/ProfessionsProfit/Init.lua` — неймспейс, `VERSION`, `DB_SCHEMA = 1`, `EnsureDB` (`enabled`/`schemaVersion`), `SafeCall`, `FormatProfit` (`+1г 20с`, `~` при неполных ценах).
+- `addons/ProfessionsProfit/Config.lua` — `CALLER_ID`, `REFRESH_DELAY`, шрифт/цвета подписи, `HIDE_NON_POSITIVE`.
+- `addons/ProfessionsProfit/Core.lua` — мост к Auctionator: `GetStatus` (диагностика причин), `GetAuctionPriceByItemID/ByItemLink`, `GetVendorPriceByItemID`, `ComputeProfit` (`C_TradeSkillUI.GetRecipeSchematic` + `CreateProfessionsRecipeTransaction` → `Auctionator.CraftingInfo.CalculateCraftCost`, цена результата через `GetRecipeOutputItemData`/`GetQualitiesForRecipe`, прибыль по `Constants.AfterAHCut` и его округлению вне Forever; зачарования — через `CraftingInfo.EnchantSpellsToItems`), кэш по `recipeID` + `Invalidate`, подписка `RegisterForDBUpdate`.
+- `addons/ProfessionsProfit/UI.lua` — `hooksecurefunc(ProfessionsRecipeListRecipeMixin, "Init", ...)`, подпись `+…` справа в строке (обрезка `Label` с учётом `Count`), `RefreshVisibleRows` по детям `ProfessionsFrame.CraftingPage.RecipeList.ScrollBox`, троттлинг обновлений.
+- `addons/ProfessionsProfit/Commands.lua` — `/pp` и `/craftprofit` (`status|on|off|debug|help`), события `ADDON_LOADED`/`PLAYER_LOGIN`/`PLAYER_ENTERING_WORLD`/`PLAYER_INTERACTION_MANAGER_FRAME_SHOW`/`GET_ITEM_INFO_RECEIVED`/`SKILL_LINES_CHANGED`.
+- `addons/ProfessionsProfit/Locales.lua` — тексты enUS/ruRU (`L`/`TL`).
+- Проверки: общие скрипты привязаны к DecorLumberProfit и этот аддон не покрывают — нужен ручной smoke-test в клиенте Forever (см. `addons/ProfessionsProfit/README.md`).
 
 ## 3. wiki-lua/ — ON-DEMAND (читать раздел ТОЛЬКО при гейте «нужна»)
 

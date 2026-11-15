@@ -1,0 +1,17 @@
+## Interface: 16001, 120105
+## Title: ProfessionsProfit
+## Title-ruRU: Прибыль в рецептах
+## Notes: Shows the Auctionator "Profit" value next to every recipe in the professions recipe list.
+## Notes-ruRU: Показывает значение «Доход» из Auctionator рядом с каждым рецептом в списке профессии.
+## Author: Muse Spark
+## Version: 0.1.0
+## SavedVariables: ProfessionsProfitDB
+## OptionalDeps: Auctionator
+## IconTexture: 134400
+
+Locales.lua
+Init.lua
+Config.lua
+Core.lua
+UI.lua
+Commands.lua
