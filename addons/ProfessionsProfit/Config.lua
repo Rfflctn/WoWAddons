@@ -32,8 +32,9 @@ Config.COLOR_PRICE = { 0.80, 0.80, 0.80 }
 Config.COLOR_MUTED = { 0.62, 0.62, 0.62 }
 Config.COLOR_LOSS = { 0.90, 0.45, 0.40 }
 
--- "Profitable" group in the recipe list (/pp adv on|off).
-Config.ADV_SECTION_DEFAULT = true
+-- "Profitable" group in the recipe list (/pp adv on|off). Off by default: the
+-- tree API is undocumented, so the section is opt-in until it proves stable.
+Config.ADV_SECTION_DEFAULT = false
 
 -- Negative and zero profit values are hidden by the minimum-profit filter
 -- (ProfessionsProfitDB.minProfit, edited in the box at the top of the recipe list).

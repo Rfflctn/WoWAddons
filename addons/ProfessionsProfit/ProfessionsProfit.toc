@@ -4,7 +4,7 @@
 ## Notes: Shows the Auctionator profit and sale value next to every recipe in the professions recipe list, and in item tooltips.
 ## Notes-ruRU: Показывает стоимость и «Доход» из Auctionator рядом с каждым рецептом в списке профессии и в тултипе предмета.
 ## Author: Muse Spark
-## Version: 0.3.0
+## Version: 0.4.0
 ## SavedVariables: ProfessionsProfitDB
 ## OptionalDeps: Auctionator
 ## IconTexture: 134400

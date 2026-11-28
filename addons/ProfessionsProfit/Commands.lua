@@ -14,6 +14,7 @@ end
 local function printStatus()
     Addon.Log("INFO", L.CMD_STATUS, statusText(Addon.IsEnabled()))
     Addon.Log("INFO", L.DIAG_AH_TOOLTIP, statusText(Addon.IsAuctionTooltipEnabled()))
+    Addon.Log("INFO", L.DIAG_ADV, statusText(Addon.IsAdvEnabled()))
 end
 
 local function recipeMapSize()
@@ -87,6 +88,11 @@ local function printDiagnostics()
     Addon.Log("INFO", L.DIAG_AH_TOOLTIP, UI.IsTooltipHooked()
         and (UI.GetTooltipHookMode() or L.ST_YES) or L.ST_NOT_HOOKED)
     Addon.Log("INFO", L.DIAG_RECIPE_MAP, recipeMapSize())
+    Addon.Log("INFO", L.DIAG_ADV, Addon.IsAdvEnabled() and L.ST_ON or L.ST_OFF)
+    local advStats = UI.GetAdvStats()
+    Addon.Log("INFO", L.DIAG_ADV_STATS,
+        tostring(advStats.builds or 0), tostring(advStats.FullUpdate or 0),
+        tostring(advStats.FlushDataProvider or 0), tostring(advStats.SetDataProvider or 0))
     local log = UI.GetTooltipLog()
     Addon.Log("INFO", L.DIAG_TOOLTIP_LOG)
     if #log == 0 then
@@ -132,6 +138,19 @@ local function handleCommand(message)
     elseif message == "ah off" then
         Addon.SetAuctionTooltipEnabled(false)
         Addon.Log("INFO", L.CMD_AH_OFF)
+    elseif message == "adv" then
+        Addon.Log("INFO", L.DIAG_ADV, statusText(Addon.IsAdvEnabled()))
+    elseif message == "adv on" then
+        Addon.SetAdvEnabled(true)
+        UI.EnsureProfitableSection(true)
+        Addon.Log("INFO", L.CMD_ADV_ON)
+    elseif message == "adv off" then
+        Addon.SetAdvEnabled(false)
+        UI.RemoveProfitableSection()
+        Addon.Log("INFO", L.CMD_ADV_OFF)
+    elseif message == "adv build" then
+        local ok, count = UI.RebuildProfitableSection()
+        Addon.Log("INFO", L.DIAG_ADV_RESULT, statusText(ok), tostring(count))
     elseif message:match("^min") then
         local value = message:match("^min%s+(.+)$")
         if value then

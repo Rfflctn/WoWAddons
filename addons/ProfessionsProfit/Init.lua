@@ -7,7 +7,7 @@ _G.ProfessionsProfit = _G.ProfessionsProfit or {}
 local Addon = _G.ProfessionsProfit
 
 Addon.NAME = "ProfessionsProfit"
-Addon.VERSION = "0.3.0"
+Addon.VERSION = "0.4.0"
 Addon.DB_SCHEMA = 1
 
 -- pcall wrapper: first result or nil (never throws). Call sites use `local x = SafeCall(f)`.
@@ -33,6 +33,7 @@ function Addon.EnsureDB()
     local db = _G.ProfessionsProfitDB
     if db.enabled == nil then db.enabled = true end
     if type(db.minProfit) ~= "number" or db.minProfit < 0 then db.minProfit = 0 end
+    if type(db.minProfitBySkill) ~= "table" then db.minProfitBySkill = {} end
     if db.showOnAuctionTooltip == nil then
         local config = Addon.Config
         db.showOnAuctionTooltip = not (type(config) == "table" and config.AH_TOOLTIP_DEFAULT == false)
@@ -47,9 +48,48 @@ function Addon.EnsureDB()
     return db
 end
 
--- Minimum profit to show, in copper. Rows below this value are hidden.
+-- Active profession key (Cooking, Blacksmithing, ...). Used to keep a separate
+-- minimum-profit filter per profession. On this client the crafting page exposes
+-- nothing, but C_TradeSkillUI.GetBaseProfessionInfo() returns professionID
+-- (164 = Blacksmithing, 185 = Cooking), which is stable per profession.
+function Addon.GetActiveSkillLineID()
+    local id
+
+    local page = _G.ProfessionsFrame and _G.ProfessionsFrame.CraftingPage
+    if type(page) == "table" then
+        id = page.skillLineID
+        if type(id) ~= "number" and type(page.GetSkillLineID) == "function" then
+            id = Addon.SafeCall(page.GetSkillLineID, page)
+        end
+        if type(id) ~= "number" and type(page.GetProfessionInfo) == "function" then
+            local info = Addon.SafeCall(page.GetProfessionInfo, page)
+            if type(info) == "table" then
+                id = info.skillLineID or info.skillLineId or info.skillLine
+            end
+        end
+    end
+
+    if type(id) ~= "number" and type(_G.C_TradeSkillUI) == "table"
+        and type(C_TradeSkillUI.GetBaseProfessionInfo) == "function" then
+        local ok, info = pcall(C_TradeSkillUI.GetBaseProfessionInfo)
+        if ok and type(info) == "table" then
+            id = info.skillLineID or info.professionID or info.skillLineId
+        end
+    end
+
+    return type(id) == "number" and id or nil
+end
+
+-- Minimum profit to show, in copper. Per profession when the skill line is known,
+-- otherwise the global value. Rows below this value are hidden.
 function Addon.GetMinProfit()
     local db = _G.ProfessionsProfitDB
+    local skillLineID = Addon.GetActiveSkillLineID()
+    if skillLineID and type(db) == "table" and type(db.minProfitBySkill) == "table" then
+        local value = db.minProfitBySkill[skillLineID]
+        if type(value) == "number" and value >= 0 then return value end
+    end
+
     local value = type(db) == "table" and db.minProfit or nil
     if type(value) ~= "number" or value < 0 then return 0 end
     return value
@@ -59,8 +99,16 @@ function Addon.SetMinProfit(copper)
     local db = Addon.EnsureDB()
     copper = tonumber(copper) or 0
     if copper < 0 then copper = 0 end
-    db.minProfit = math.floor(copper)
-    return db.minProfit
+    copper = math.floor(copper)
+
+    local skillLineID = Addon.GetActiveSkillLineID()
+    if skillLineID then
+        db.minProfitBySkill = db.minProfitBySkill or {}
+        db.minProfitBySkill[skillLineID] = copper
+    else
+        db.minProfit = copper
+    end
+    return copper
 end
 
 function Addon.IsEnabled()

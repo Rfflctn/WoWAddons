@@ -13,6 +13,7 @@ local L = _G.ProfessionsProfitL10n and _G.ProfessionsProfitL10n.L or setmetatabl
 
 UI._hooked = false
 UI._tooltipHooked = false
+UI._profChangedHooked = false
 UI._refreshQueued = false
 UI._rowCount = 0
 UI._polling = false
@@ -267,16 +268,6 @@ local function nodeData(node)
     return Addon.SafeCall(getData, node)
 end
 
-local function cloneNode(template)
-    local node = {}
-    for key, value in pairs(template) do
-        node[key] = value
-    end
-    node.nodes = {}
-    node.parent = nil
-    return node
-end
-
 local function childCount(node)
     local getNodes = node and node.GetNodes
     if type(getNodes) ~= "function" then return -1 end
@@ -284,20 +275,23 @@ local function childCount(node)
     return type(children) == "table" and #children or -1
 end
 
--- The tree API is not documented: try the plausible insert variants and verify
--- by the child count instead of trusting a silent success.
-local function insertNode(parent, node, index)
-    if type(parent) ~= "table" or type(node) ~= "table" then return false end
+-- The tree API is not documented: insert *data* (the provider builds nodes from
+-- it), try the plausible argument orders and verify by the child count. Every
+-- attempt is guarded: a bad element makes the scroll view throw on recalculation.
+local function insertChild(parent, payload, index)
+    if type(parent) ~= "table" or type(payload) ~= "table" then return false end
 
     local before = childCount(parent)
     local attempts = {
-        function() return parent:InsertNode(node) end,
-        function() return parent:InsertNodeAtIndex(node, index) end,
-        function() return parent:Insert(index, node) end,
-        function() return parent:Insert(node, index) end,
+        function() return parent:Insert(payload, index) end,
+        function() return parent:Insert(index, payload) end,
+        function() return parent:Insert(payload) end,
+        function() return parent:InsertAtIndex(payload, index) end,
+        function() return parent:InsertAtIndex(index, payload) end,
     }
     for _, attempt in ipairs(attempts) do
-        if pcall(attempt) and childCount(parent) > before then return true end
+        local ok = pcall(attempt)
+        if ok and childCount(parent) > before then return true end
     end
     return false
 end
@@ -336,51 +330,57 @@ local function listProvider()
     return scrollBox, provider, root
 end
 
-local function advEntries(root)
-    local entries = {}
-    local minProfit = Addon.GetMinProfit()
-    for _, node in ipairs(nodeChildren(root)) do
-        local data = nodeData(node)
-        local info = type(data) == "table" and data.recipeInfo or nil
-        if type(info) == "table" and type(info.recipeID) == "number" then
-            local details = Core.GetProfit(info.recipeID)
-            if details and details.value >= minProfit then
-                table.insert(entries, { info = info, value = details.value })
+-- Walks the tree and collects every distinct recipe once: the same recipe can be
+-- listed under a category and again under "Favorites". Our own section is skipped
+-- entirely so a rebuild never feeds on its previous rows.
+local function collectEntries(node, out, seen, minProfit)
+    local getNodes = node and node.GetNodes
+    if type(getNodes) ~= "function" then return end
+    local children = Addon.SafeCall(getNodes, node)
+    if type(children) ~= "table" then return end
+
+    for _, child in ipairs(children) do
+        local data = nodeData(child)
+        if not (type(data) == "table" and data[ADV_FLAG]) then
+            local info = type(data) == "table" and data.recipeInfo or nil
+            local recipeID = type(info) == "table" and info.recipeID or nil
+            if type(recipeID) == "number" and not seen[recipeID] then
+                seen[recipeID] = true
+                local details = Core.GetProfit(recipeID)
+                if details and details.value >= minProfit then
+                    table.insert(out, { info = info, value = details.value })
+                end
             end
+            collectEntries(child, out, seen, minProfit)
         end
     end
+end
+
+local function advEntries(root)
+    local entries = {}
+    collectEntries(root, entries, {}, Addon.GetMinProfit())
     table.sort(entries, function(left, right) return left.value > right.value end)
     return entries
 end
 
 -- Rebuilds the "Profitable" group above every other section.
--- Returns ok, countOrReason.
+-- Returns ok, countOrReason. Any failure (including a broken scroll view) is
+-- caught and the group is removed again, so the addon never leaves a corrupted
+-- recipe list behind.
 function UI.RebuildProfitableSection()
     local scrollBox, provider, root = listProvider()
     if not scrollBox then return false, "no list" end
 
+    UI._advStats = UI._advStats or {}
+    UI._advStats.builds = (UI._advStats.builds or 0) + 1
+
     local existing = findAdvGroup(root)
     if existing then removeNode(provider, existing) end
-
-    -- Templates: an existing group header and an existing recipe row.
-    local templateGroup, templateRecipe
-    for _, node in ipairs(nodeChildren(root)) do
-        local data = nodeData(node)
-        if type(data) == "table" then
-            if type(data.recipeInfo) == "table" and not templateRecipe then
-                templateRecipe = node
-            elseif type(data.categoryInfo) == "table" and not templateGroup then
-                templateGroup = node
-            end
-        end
-    end
-    if not templateGroup or not templateRecipe then return false, "no template" end
 
     local entries = advEntries(root)
     if #entries == 0 then return true, 0 end
 
-    local group = cloneNode(templateGroup)
-    group.data = {
+    local groupData = {
         group = 1,
         categoryInfo = {
             categoryId = -1,
@@ -392,40 +392,100 @@ function UI.RebuildProfitableSection()
         [ADV_FLAG] = true,
     }
 
-    for index, entry in ipairs(entries) do
-        local child = cloneNode(templateRecipe)
-        child.data = { order = index, recipeInfo = entry.info }
-        insertNode(group, child, index)
+    local ok, err = pcall(function()
+        if not insertChild(root, groupData, 1) then
+            error("group insert failed", 0)
+        end
+        local groupNode = findAdvGroup(root)
+        if not groupNode then
+            error("group node not found", 0)
+        end
+        for index, entry in ipairs(entries) do
+            insertChild(groupNode, { order = index, recipeInfo = entry.info }, index)
+        end
+    end)
+
+    if not ok then
+        local broken = findAdvGroup(root)
+        if broken then removeNode(provider, broken) end
+        return false, tostring(err)
     end
-
-    if not insertNode(root, group, 1) then return false, "insert failed" end
-
-    local fullUpdate = scrollBox.FullUpdate
-    if type(fullUpdate) == "function" then Addon.SafeCall(fullUpdate, scrollBox) end
 
     return true, #entries
 end
 
 -- Called from the poll tick and when the profession window opens.
+-- Rebuilds only when the section is missing (or forced): the rows update their
+-- own numbers through the usual row hook, so price changes do not need a rebuild.
 function UI.EnsureProfitableSection(force)
     if not Addon.IsAdvEnabled() then return end
     local scrollBox, provider, root = listProvider()
     if not scrollBox then return end
     if type(scrollBox.IsShown) == "function" and not scrollBox:IsShown() then return end
 
-    local exists = findAdvGroup(root) ~= nil
-    if not force and exists and UI._advVersion == Core._version then return end
+    local now = type(_G.GetTime) == "function" and GetTime() or 0
+    if not force then
+        if UI._advRetryAt and now < UI._advRetryAt then return end
+        -- Blizzard rebuilds the list in bursts; do not fight it frame by frame.
+        if UI._advLastBuild and (now - UI._advLastBuild) < 0.2 then return end
+    end
 
-    local ok = UI.RebuildProfitableSection()
-    if ok then UI._advVersion = Core._version end
+    local exists = findAdvGroup(root) ~= nil
+    if not force and exists then return end
+
+    local ok = UI.RebuildProfitableSection(force)
+    UI._advLastBuild = now
+    if not ok then
+        -- Do not hammer the list when the API refuses: retry in a few seconds.
+        UI._advRetryAt = now + 5
+    end
+end
+
+-- The recipe tree is rebuilt on search/filter/profession changes and drops our
+-- group. Re-insert synchronously right after the rebuild (a deferred call shows
+-- as a visible flicker), guarded against re-entrancy.
+function UI.TryHookProfitableSection()
+    if UI._advHooked then return true end
+    local scrollBox = UI.GetRecipeScrollBox()
+    if type(scrollBox) ~= "table" then return false end
+
+    local function afterRebuild()
+        if not Addon.IsAdvEnabled() then return end
+        if UI._advBusy then return end
+        UI._advBusy = true
+        pcall(UI.EnsureProfitableSection)
+        UI._advBusy = false
+    end
+
+    local stats = UI._advStats or {}
+    UI._advStats = stats
+
+    local hooked = false
+    for _, method in ipairs({ "FullUpdate", "FlushDataProvider", "SetDataProvider" }) do
+        if type(scrollBox[method]) == "function" then
+            local key = method
+            local ok = pcall(hooksecurefunc, scrollBox, method, function()
+                stats[key] = (stats[key] or 0) + 1
+                afterRebuild()
+            end)
+            if ok then hooked = true end
+        end
+    end
+    UI._advHooked = hooked
+    return hooked
+end
+
+function UI.GetAdvStats()
+    return UI._advStats or {}
 end
 
 function UI.RemoveProfitableSection()
     local _, provider, root = listProvider()
     if not root then return false end
     local existing = findAdvGroup(root)
+    UI._advLastBuild = nil
+    UI._advRetryAt = nil
     if not existing then return true end
-    UI._advVersion = nil
     return removeNode(provider, existing)
 end
 
@@ -443,6 +503,26 @@ function UI.SyncFilterBox()
     if UI._filterBox then
         UI._filterBox:SetText(formatGold(Addon.GetMinProfit()))
     end
+end
+
+-- Each profession keeps its own minimum profit: 10s in Blacksmithing, 2s in
+-- Cooking. Re-sync the box and the rows when the crafting page switches.
+function UI.HookProfessionChanged()
+    if UI._profChangedHooked then return true end
+    local page = _G.ProfessionsFrame and _G.ProfessionsFrame.CraftingPage
+    local list = page and page.RecipeList
+    if type(list) ~= "table" or type(list.ProfessionChanged) ~= "function" then
+        return false
+    end
+
+    local ok = pcall(hooksecurefunc, list, "ProfessionChanged", function()
+        -- Only the filter value belongs to the profession: the recipe rows are
+        -- rebuilt by Blizzard anyway, and touching them here provokes extra list
+        -- rebuilds (and makes the "Profitable" section flicker).
+        UI.SyncFilterBox()
+    end)
+    UI._profChangedHooked = ok
+    return ok
 end
 
 function UI.ApplyFilterBox(text)
@@ -655,6 +735,14 @@ function UI.StartPolling()
         end
 
         UI.EnsureProfitableSection()
+
+        -- Profession switch may happen without a callback we can hook: the new
+        -- profession has its own filter, so re-read the value for the box.
+        local professionID = Addon.GetActiveSkillLineID()
+        if professionID ~= UI._lastProfessionID then
+            UI._lastProfessionID = professionID
+            UI.SyncFilterBox()
+        end
     end)
 end
 
@@ -907,6 +995,9 @@ end
 function UI.TryHook()
     -- Independent from the recipe list: the item tooltip works on its own.
     UI.TryHookTooltip()
+    UI.TryHookProfitableSection()
+    UI.HookProfessionChanged()
+    UI.SyncFilterBox()
 
     local mixin = _G.ProfessionsRecipeListRecipeMixin
     if type(mixin) ~= "table" or type(mixin.Init) ~= "function" then

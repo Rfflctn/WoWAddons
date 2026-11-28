@@ -25,7 +25,7 @@ ProfessionsProfitLocale = {
         TT_VALUE = "Value",
 
         FILTER_TITLE = "Minimum profit",
-        FILTER_TIP = "Rows with profit below this value are hidden. In gold, decimals allowed (0.5 = 50s). Empty or 0 - hide only negative values.",
+        FILTER_TIP = "Rows with profit below this value are hidden. In gold, decimals allowed (0.5 = 50s). Empty or 0 - hide only negative values. Each profession has its own value.",
 
         DIAG_TITLE = "Diagnostics:",
         DIAG_AUCTIONATOR = "Auctionator: %s",
@@ -37,6 +37,9 @@ ProfessionsProfitLocale = {
         DIAG_TOOLTIP_EMPTY = "none yet",
         DIAG_TOOLTIP_ITEM = "item %s, spell %s: %s",
         DIAG_TOOLTIP_OK = "profit %s",
+        DIAG_ADV = "Profitable section: %s",
+        DIAG_ADV_RESULT = "Profitable section rebuild: %s (%s)",
+        DIAG_ADV_STATS = "Section rebuilds: %s, list updates: full %s / flush %s / provider %s",
         DIAG_ROWS = "Visible rows updated: %d",
         DIAG_VERSION = "Version: %s",
 
@@ -94,7 +97,7 @@ ProfessionsProfitLocale = {
         TT_VALUE = "Стоимость",
 
         FILTER_TITLE = "Минимальная прибыль",
-        FILTER_TIP = "Строки с прибылью ниже этого значения не показываются. В золоте, можно с дробью (0.5 = 50с). Пусто или 0 — скрывать только отрицательные.",
+        FILTER_TIP = "Строки с прибылью ниже этого значения не показываются. В золоте, можно с дробью (0.5 = 50с). Пусто или 0 — скрывать только отрицательные. У каждой профессии своё значение.",
 
         DIAG_TITLE = "Диагностика:",
         DIAG_AUCTIONATOR = "Auctionator: %s",
@@ -106,6 +109,9 @@ ProfessionsProfitLocale = {
         DIAG_TOOLTIP_EMPTY = "пока нет",
         DIAG_TOOLTIP_ITEM = "предмет %s, спелл %s: %s",
         DIAG_TOOLTIP_OK = "доход %s",
+        DIAG_ADV = "Раздел «Выгодное»: %s",
+        DIAG_ADV_RESULT = "Пересборка «Выгодного»: %s (%s)",
+        DIAG_ADV_STATS = "Пересборок: %s, обновлений списка: full %s / flush %s / provider %s",
         DIAG_ROWS = "Обновлено видимых строк: %d",
         DIAG_VERSION = "Версия: %s",
 
