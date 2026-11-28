@@ -7,7 +7,8 @@
 + код аддона в `addons/DecorLumberProfit/` (TOC + 20×Lua: Init, Config, Core, UI, Locales + Data/Wood + Services/ItemInfo, Recipes, Store, Economy, Prices, Diag + Util/Money + UI/Status, Tooltip, TableView, Actions, MainFrame, Popups, Commands; `DecorLumberProfitAuction` — legacy-алиас Prices).
 + второй аддон `addons/MacrosIconSwitcher/` (TOC + 6×Lua: Init, Config, Core, UI, Locales, Commands — смена иконок макросов по FileDataID, авто-применение при входе; свои `VERSION`/`DB_SCHEMA`/CHANGELOG, не связан с DecorLumberProfit).
 + третий аддон `addons/CombatLogReminder/` (TOC + 6×Lua: Locales, Init, Config, Core, UI, Commands — при входе в подземелье/рейд проверяет, включён ли журнал боя (`/combatlog`), и уведомляет; свои `VERSION`/`DB_SCHEMA`/CHANGELOG, не связан с остальными).
-+ четвёртый аддон `addons/ProfessionsProfit/` (TOC + 6×Lua: Locales, Init, Config, Core, UI, Commands — для WoW Forever 1.60.1, interface 16001: переносит «Доход» Auctionator в строки списка рецептов окна профессии, расчёт только функциями Auctionator; свои `VERSION`/`DB_SCHEMA`/CHANGELOG, не связан с остальными).
++ четвёртый аддон `addons/ProfessionsProfit/` (TOC + 7×Lua: Locales, Init, Config, Data/Recipes, Core, UI, Commands — для WoW Forever 1.60.1, interface 16001: переносит «Доход» Auctionator в строки списка рецептов окна профессии и в тултип предмета-рецепта (карта `itemID → craft-спелл` в `addons/ProfessionsProfit/Data/Recipes.lua`, генерируется `tools/build_recipe_map.py` из AtlasLootClassic клиента + недостающих рецептов из `addons/Mastercraft/RecipeData.lua`), расчёт только функциями Auctionator; свои `VERSION`/`DB_SCHEMA`/CHANGELOG, не связан с остальными).
++ справочный сторонний аддон `addons/Mastercraft/` (WoW Forever: готовый чужой аддон, из которого берутся данные рецептов для карты ProfessionsProfit; во время игры ProfessionsProfit от него не зависит).
 
 ## Карта источников (по убыванию приоритета)
 
@@ -83,10 +84,11 @@
    также ручного smoke-test в клиенте или явной отметки, что он не выполнен.
 10. Не изменять несвязанные файлы, не откатывать существующие изменения, не запускать
     `wiki-lua/fetch_*.py`, не коммитить и не отправлять изменения без явного запроса пользователя.
-11. Временные файлы — ТОЛЬКО в `.temp/` в корне проекта. ЗАПРЕЩЕНО использовать системные
-    temp-папки (`%TEMP%\opencode*`, `C:\Users\...\AppData\Local\Temp\opencode*`, `/tmp/opencode*`):
-    не создавать, не читать, не писать туда. Весь временный вывод (выгрузки команд,
-    черновики, промежуточные файлы) — в `.temp/`. Папка `.temp/` внесена в `.gitignore`
+11. Временные файлы — в `.temp/` в корне проекта. Разрешённый системный temp —
+    `C:\Users\Reflection\AppData\Local\Temp\opencode` (полный доступ по правилу 14);
+    другие системные temp-папки (`%TEMP%\opencode*` вне указанного пути, `/tmp/opencode*`)
+    по-прежнему запрещены. Весь временный вывод (выгрузки команд, черновики, промежуточные
+    файлы) — в `.temp/` или в разрешённом temp OpenCode. Папка `.temp/` внесена в `.gitignore`
     и не коммитится.
 12. Лимиты для Google/Gemini моделей: если работает любая модель от Google или Gemini, должны строго соблюдаться лимиты — не более 5 запросов в минуту и не более 240 тыс. токенов в минуту.
 13. Мультиреалм-гейт: весь кросс-реалмовый ПОКАЗ (колонки «На АХ»/«Мои» с fallback
@@ -98,6 +100,12 @@
     точки гейта: `addons/DecorLumberProfit/UI/Tooltip.lua` (`AddRealmAuctionLines`),
     `addons/DecorLumberProfit/UI/TableView.lua` (`FillRow`, `AttachAuctionQuantity`),
     дефолт флага — `addons/DecorLumberProfit/Config.lua` (`MULTI_REALM = false`).
+14. Границы файловой системы: полный доступ (чтение/запись/копирование/удаление) —
+    только `W:\Projects\WoWAddons\` и `C:\Users\Reflection\AppData\Local\Temp\opencode\`.
+    Всё остальное, включая `W:\Games\World of Warcraft\`, — только чтение; любая запись,
+    копирование или удаление вне этих папок — только после явного разрешения пользователя
+    в текущем диалоге. Никогда не копировать аддоны в клиент без прямой команды.
+    Технически это продублировано в `opencode.json` (`permissions`).
 
 ## Поддерживающие скрипты
 
@@ -105,4 +113,5 @@
 - `tools/build-index.ps1` — перегенерировать `wiki-lua/INDEX-api.md` (после обновления blizzard_api_doc).
 - `python tools/check_version.py` — проверить `.toc`, `Init.lua` и последний release CHANGELOG.
 - `python tools/check_docs.py` — проверить дрейф доков: число `test_*.py` и их упоминания в PROJECT-INDEX, существование файлов `wiki-lua/*.md` и `tools/*`, на которые ссылаются AGENTS.md/PROJECT-INDEX.md.
+- `python tools/build_recipe_map.py --source "<клиент>\Interface\AddOns\AtlasLootClassic\Data\Recipe.lua" [--extra-source addons/Mastercraft/RecipeData.lua]` — перегенерировать `addons/ProfessionsProfit/Data/Recipes.lua` (карта `itemID рецепта → craft-спелл`): AtlasLoot CLASSIC + рецепты, которых там нет, из Mastercraft (по умолчанию extra-source подхватывается, если файл есть в репозитории); без сети и DBC.
 - `wiki-lua/fetch_wiki.py`, `wiki-lua/fetch_pages.py`, `wiki-lua/fetch_blizzard_api_doc.py` — скачивание доков (нужен internet).

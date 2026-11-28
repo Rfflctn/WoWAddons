@@ -11,13 +11,31 @@ Config.CALLER_ID = "ProfessionsProfit"
 -- Delay before re-reading visible rows after a price database update, seconds.
 Config.REFRESH_DELAY = 1.0
 
+-- How often to compare used prices with the Auctionator DB while the profession
+-- window is open (live refresh without reopening the window).
+Config.POLL_INTERVAL = 2
+
+-- Retry rows that have no price at all every N polls (2 s * 5 = 10 s).
+Config.RETRY_POLLS = 5
+
 -- Row label.
 Config.FONT = "GameFontHighlightSmall"
 Config.LABEL_X = -2
 Config.COLOR_PROFIT = { 0.30, 0.90, 0.35 }
 Config.COLOR_PARTIAL = { 0.55, 0.85, 0.55 }
 
--- Negative and zero profit values are not shown (see README).
-Config.HIDE_NON_POSITIVE = true
+-- Auction house tooltip: profit of the item crafted by the hovered recipe item.
+-- Independent from the recipe-list display; /pp ah on|off toggles it.
+Config.AH_TOOLTIP_DEFAULT = true
+Config.COLOR_COST = { 0.90, 0.82, 0.45 }
+Config.COLOR_PRICE = { 0.80, 0.80, 0.80 }
+Config.COLOR_MUTED = { 0.62, 0.62, 0.62 }
+Config.COLOR_LOSS = { 0.90, 0.45, 0.40 }
+
+-- "Profitable" group in the recipe list (/pp adv on|off).
+Config.ADV_SECTION_DEFAULT = true
+
+-- Negative and zero profit values are hidden by the minimum-profit filter
+-- (ProfessionsProfitDB.minProfit, edited in the box at the top of the recipe list).
 
 _G.ProfessionsProfit = Addon

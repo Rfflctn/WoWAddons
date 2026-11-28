@@ -2,6 +2,28 @@
   "$schema": "https://opencode.ai/config.json",
   "model": "lmstudio/qwen3.8-27b@iq3_s",
   "small_model": "lmstudio/qwen3.8-27b@iq3_s",
+  "permissions": [
+    { "action": "read", "resource": "*", "effect": "allow" },
+    { "action": "read", "resource": "*.env", "effect": "ask" },
+    { "action": "read", "resource": "*.env.*", "effect": "ask" },
+    { "action": "read", "resource": "*.env.example", "effect": "allow" },
+
+    { "action": "external_directory", "resource": "*", "effect": "ask" },
+    { "action": "external_directory", "resource": "W:/Projects/WoWAddons/*", "effect": "allow" },
+    { "action": "external_directory", "resource": "C:/Users/Reflection/AppData/Local/Temp/opencode/*", "effect": "allow" },
+
+    { "action": "edit", "resource": "*", "effect": "ask" },
+    { "action": "edit", "resource": "W:/Projects/WoWAddons/*", "effect": "allow" },
+    { "action": "edit", "resource": "C:/Users/Reflection/AppData/Local/Temp/opencode/*", "effect": "allow" },
+
+    { "action": "shell", "resource": "*", "effect": "allow" },
+    { "action": "shell", "resource": "*World of Warcraft*", "effect": "ask" },
+    { "action": "shell", "resource": "*W:\\Games*", "effect": "ask" },
+    { "action": "shell", "resource": "*W:/Games*", "effect": "ask" },
+    { "action": "shell", "resource": "*_forever_*", "effect": "ask" },
+    { "action": "shell", "resource": "*_retail_*", "effect": "ask" },
+    { "action": "shell", "resource": "*_classic_*", "effect": "ask" }
+  ],
   "provider": {
     "lmstudio": {
       "name": "LM Studio",

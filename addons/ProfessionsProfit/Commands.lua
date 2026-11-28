@@ -13,6 +13,15 @@ end
 
 local function printStatus()
     Addon.Log("INFO", L.CMD_STATUS, statusText(Addon.IsEnabled()))
+    Addon.Log("INFO", L.DIAG_AH_TOOLTIP, statusText(Addon.IsAuctionTooltipEnabled()))
+end
+
+local function recipeMapSize()
+    local recipes = _G.ProfessionsProfitRecipes
+    if type(recipes) ~= "table" then return 0 end
+    local count = 0
+    for _ in pairs(recipes) do count = count + 1 end
+    return count
 end
 
 local function itemName(itemID)
@@ -49,6 +58,7 @@ local function printSelectedRecipe()
 
     Addon.Log("INFO", L.DIAG_OUTPUT, details.outputLink or itemName(details.outputItemID))
     Addon.Log("INFO", L.DIAG_OUTPUT_PRICE, Addon.FormatMoney(details.outputPrice))
+    Addon.Log("INFO", L.DIAG_VALUE, Addon.FormatMoney(details.saleValue))
     Addon.Log("INFO", L.DIAG_COST, Addon.FormatMoney(details.cost))
     Addon.Log("INFO", L.DIAG_PROFIT, Addon.FormatProfit(details.value, details.partial))
     if #details.unpriced > 0 then
@@ -74,6 +84,25 @@ local function printDiagnostics()
     Addon.Log("INFO", L.DIAG_DB, (_G.Auctionator and type(Auctionator.Database) == "table")
         and L.ST_YES or L.ST_NOT_READY)
     Addon.Log("INFO", L.DIAG_RECIPE_LIST, UI.IsHooked() and L.ST_YES or L.ST_NOT_HOOKED)
+    Addon.Log("INFO", L.DIAG_AH_TOOLTIP, UI.IsTooltipHooked()
+        and (UI.GetTooltipHookMode() or L.ST_YES) or L.ST_NOT_HOOKED)
+    Addon.Log("INFO", L.DIAG_RECIPE_MAP, recipeMapSize())
+    local log = UI.GetTooltipLog()
+    Addon.Log("INFO", L.DIAG_TOOLTIP_LOG)
+    if #log == 0 then
+        Addon.Log("INFO", L.DIAG_TOOLTIP_EMPTY)
+    else
+        for _, entry in ipairs(log) do
+            local state
+            if entry.value ~= nil then
+                state = L10n.TL("DIAG_TOOLTIP_OK", Addon.FormatProfit(entry.value, false))
+            else
+                state = L10n.TL(entry.reason or "REASON_ERROR")
+            end
+            Addon.Log("INFO", L.DIAG_TOOLTIP_ITEM,
+                tostring(entry.itemID or "?"), tostring(entry.spell or "?"), state)
+        end
+    end
     Addon.Log("INFO", L.DIAG_ROWS, UI.RefreshVisibleRows() or 0)
     printSelectedRecipe()
 end
@@ -93,6 +122,25 @@ local function handleCommand(message)
         Addon.Log("INFO", L.CMD_OFF)
     elseif message == "debug" then
         printDiagnostics()
+    elseif message == "explore" then
+        UI.DumpRecipeListStructure()
+    elseif message == "ah" then
+        Addon.Log("INFO", L.DIAG_AH_TOOLTIP, statusText(Addon.IsAuctionTooltipEnabled()))
+    elseif message == "ah on" then
+        Addon.SetAuctionTooltipEnabled(true)
+        Addon.Log("INFO", L.CMD_AH_ON)
+    elseif message == "ah off" then
+        Addon.SetAuctionTooltipEnabled(false)
+        Addon.Log("INFO", L.CMD_AH_OFF)
+    elseif message:match("^min") then
+        local value = message:match("^min%s+(.+)$")
+        if value then
+            local copper = UI.ApplyFilterBox(value)
+            Addon.Log("INFO", L.CMD_MIN, tostring(copper / 10000))
+        else
+            UI.SyncFilterBox()
+            Addon.Log("INFO", L.FILTER_TIP)
+        end
     else
         Addon.Log("INFO", L.CMD_HELP)
     end
@@ -109,6 +157,9 @@ frame:RegisterEvent("PLAYER_ENTERING_WORLD")
 frame:RegisterEvent("PLAYER_INTERACTION_MANAGER_FRAME_SHOW")
 frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 frame:RegisterEvent("SKILL_LINES_CHANGED")
+-- Optional: names differ between auction house flavours, so register defensively.
+pcall(frame.RegisterEvent, frame, "AUCTION_HOUSE_CLOSED")
+pcall(frame.RegisterEvent, frame, "AUCTION_HOUSE_SHOW")
 frame:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" then
         if arg1 == Addon.NAME then
@@ -124,6 +175,12 @@ frame:SetScript("OnEvent", function(_, event, arg1)
         UI.TryHook()
     elseif event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" then
         UI.TryHook()
+        UI.RequestRefresh()
+    elseif event == "AUCTION_HOUSE_CLOSED" then
+        -- A scan usually finishes right before the auction window is closed.
+        Core.Invalidate()
+        UI.RequestRefresh()
+    elseif event == "AUCTION_HOUSE_SHOW" then
         UI.RequestRefresh()
     elseif event == "GET_ITEM_INFO_RECEIVED" then
         if UI.GetRecipeScrollBox() then UI.RequestRefresh() end

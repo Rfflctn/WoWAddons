@@ -9,10 +9,17 @@ Addon.UI = UI
 
 local Config = Addon.Config
 local Core = Addon.Core
+local L = _G.ProfessionsProfitL10n and _G.ProfessionsProfitL10n.L or setmetatable({}, { __index = function(_, key) return tostring(key) end })
 
 UI._hooked = false
+UI._tooltipHooked = false
 UI._refreshQueued = false
 UI._rowCount = 0
+UI._polling = false
+-- Weak registry: every row that went through Init at least once.
+UI._rows = setmetatable({}, { __mode = "k" })
+-- Last few tooltip items we tried to price: { itemID, spell, reason } (newest first).
+UI._tooltipLog = {}
 
 -- ==== Row label ====
 
@@ -67,8 +74,9 @@ function UI.UpdateRow(button)
     if type(recipeID) ~= "number" then hideRow(button); return end
 
     local result = Core.GetProfit(recipeID)
+    button.ProfessionsProfit_HasValue = result ~= nil
     if not result then hideRow(button); return end
-    if Config.HIDE_NON_POSITIVE and result.value <= 0 then hideRow(button); return end
+    if result.value < Addon.GetMinProfit() then hideRow(button); return end
 
     local label = ensureLabel(button)
     label:SetText(Addon.FormatProfit(result.value, result.partial))
@@ -106,6 +114,7 @@ end
 -- Blizzard: ProfessionsRecipeListRecipeMixin:Init(node, hideCraftableCount)
 function UI.OnRowInit(button, node)
     if type(button) ~= "table" then return end
+    UI._rows[button] = true
     local recipeID = nodeRecipeID(node)
     if not recipeID then
         button.ProfessionsProfit_RecipeID = nil
@@ -125,6 +134,393 @@ function UI.GetRecipeScrollBox()
     if page.RecipeScrollBox then return page.RecipeScrollBox end
     local list = page.RecipeList
     return list and list.ScrollBox or nil
+end
+
+-- ==== List internals diagnostics ("/pp explore") ====
+
+local INTERESTING = {
+    "Insert", "Remove", "Child", "Root", "Node", "Parent",
+    "Expand", "Collapse", "Element", "Data", "Size", "View",
+}
+
+local function dumpMatching(label, object, patterns, perLine)
+    local kind = type(object)
+    if kind ~= "table" then
+        Addon.Log("INFO", "%s: %s", label, kind)
+        return
+    end
+
+    local names = {}
+    for key in pairs(object) do
+        local name = tostring(key)
+        for _, pattern in ipairs(patterns) do
+            if pattern == "" or name:find(pattern) then
+                table.insert(names, name)
+                break
+            end
+        end
+    end
+    table.sort(names)
+
+    Addon.Log("INFO", "%s: %d matches", label, #names)
+    local chunk = {}
+    for _, name in ipairs(names) do
+        table.insert(chunk, name)
+        if #chunk >= (perLine or 10) then
+            Addon.Log("INFO", "  %s", table.concat(chunk, ", "))
+            chunk = {}
+        end
+    end
+    if #chunk > 0 then
+        Addon.Log("INFO", "  %s", table.concat(chunk, ", "))
+    end
+end
+
+-- Dumps what the Blizzard recipe list exposes (tree view, data provider, node
+-- shape). Needed to research how to inject a custom section; safe to run anytime.
+function UI.DumpRecipeListStructure()
+    local page = _G.ProfessionsFrame and _G.ProfessionsFrame.CraftingPage
+    local list = page and page.RecipeList
+    local scrollBox = list and list.ScrollBox
+    Addon.Log("INFO", "Page/list/scrollBox: %s / %s / %s",
+        type(page), type(list), type(scrollBox))
+
+    local provider
+    if type(scrollBox) == "table" and type(scrollBox.GetDataProvider) == "function" then
+        provider = Addon.SafeCall(scrollBox.GetDataProvider, scrollBox)
+    end
+    Addon.Log("INFO", "provider type: %s, same as scrollBox: %s",
+        type(provider), tostring(provider == scrollBox))
+    dumpMatching("Provider", provider, INTERESTING, 10)
+    if type(provider) == "table" and type(provider.GetSize) == "function" then
+        Addon.Log("INFO", "provider size: %s", tostring(Addon.SafeCall(provider.GetSize, provider)))
+    end
+
+    -- Element data shapes, including the "Favorites" header entry.
+    local samples = {}
+    local forEach = type(scrollBox) == "table" and scrollBox.ForEachElementData or nil
+    if type(forEach) == "function" then
+        local ok = pcall(forEach, scrollBox, function(data)
+            if #samples < 4 then table.insert(samples, data) end
+        end)
+        Addon.Log("INFO", "element data sampled: %d (%s)", #samples, tostring(ok))
+        for index, data in ipairs(samples) do
+            dumpMatching("Element " .. index, data, { "" }, 8)
+            local info = type(data) == "table" and data.recipeInfo or nil
+            if type(info) == "table" then
+                Addon.Log("INFO", "  element %d recipeID: %s, name: %s",
+                    index, tostring(info.recipeID), tostring(info.name))
+            end
+        end
+    end
+    local view
+    if type(scrollBox) == "table" and type(scrollBox.GetView) == "function" then
+        view = Addon.SafeCall(scrollBox.GetView, scrollBox)
+    end
+    Addon.Log("INFO", "view type: %s", type(view))
+    dumpMatching("View", view, INTERESTING, 10)
+
+    -- A visible row: its node/data shape is what a custom section must produce.
+    for button in pairs(UI._rows) do
+        if type(button) == "table" and button:IsShown() then
+            local getElementData = button.GetElementData
+            local node = type(getElementData) == "function"
+                and Addon.SafeCall(getElementData, button) or nil
+            Addon.Log("INFO", "node type: %s, GetData: %s",
+                type(node), type(type(node) == "table" and node.GetData or nil))
+            dumpMatching("Node", node, INTERESTING, 10)
+
+            local getData = type(node) == "table" and node.GetData or nil
+            local data = type(getData) == "function" and Addon.SafeCall(getData, node) or nil
+            dumpMatching("NodeData", data, { "" }, 8)
+            if type(data) == "table" and type(data.recipeInfo) == "table" then
+                dumpMatching("recipeInfo", data.recipeInfo, { "" }, 8)
+            end
+            break
+        end
+    end
+
+    Addon.Log("INFO", "favorites header const: %s",
+        tostring(_G.PROFESSIONS_FAVORITES or "?"))
+end
+
+-- ==== "Profitable" section in the recipe list ====
+
+local ADV_FLAG = "__professionsProfitGroup"
+
+local function nodeChildren(node, out)
+    out = out or {}
+    local getNodes = node and node.GetNodes
+    if type(getNodes) ~= "function" then return out end
+    local children = Addon.SafeCall(getNodes, node)
+    if type(children) ~= "table" then return out end
+    for _, child in ipairs(children) do
+        table.insert(out, child)
+        nodeChildren(child, out)
+    end
+    return out
+end
+
+local function nodeData(node)
+    local getData = node and node.GetData
+    if type(getData) ~= "function" then return nil end
+    return Addon.SafeCall(getData, node)
+end
+
+local function cloneNode(template)
+    local node = {}
+    for key, value in pairs(template) do
+        node[key] = value
+    end
+    node.nodes = {}
+    node.parent = nil
+    return node
+end
+
+local function childCount(node)
+    local getNodes = node and node.GetNodes
+    if type(getNodes) ~= "function" then return -1 end
+    local children = Addon.SafeCall(getNodes, node)
+    return type(children) == "table" and #children or -1
+end
+
+-- The tree API is not documented: try the plausible insert variants and verify
+-- by the child count instead of trusting a silent success.
+local function insertNode(parent, node, index)
+    if type(parent) ~= "table" or type(node) ~= "table" then return false end
+
+    local before = childCount(parent)
+    local attempts = {
+        function() return parent:InsertNode(node) end,
+        function() return parent:InsertNodeAtIndex(node, index) end,
+        function() return parent:Insert(index, node) end,
+        function() return parent:Insert(node, index) end,
+    }
+    for _, attempt in ipairs(attempts) do
+        if pcall(attempt) and childCount(parent) > before then return true end
+    end
+    return false
+end
+
+local function removeNode(provider, node)
+    local attempts = {
+        function() return node:Remove() end,
+        function() return node:RemoveFromParent() end,
+        function() return provider:Remove(node) end,
+    }
+    for _, attempt in ipairs(attempts) do
+        if pcall(attempt) then return true end
+    end
+    return false
+end
+
+local function findAdvGroup(root)
+    for _, node in ipairs(nodeChildren(root)) do
+        local data = nodeData(node)
+        if type(data) == "table" and data[ADV_FLAG] then return node end
+    end
+    return nil
+end
+
+local function listProvider()
+    local scrollBox = UI.GetRecipeScrollBox()
+    if type(scrollBox) ~= "table" then return nil, nil end
+    local getProvider = scrollBox.GetDataProvider
+    if type(getProvider) ~= "function" then return nil, nil end
+    local provider = Addon.SafeCall(getProvider, scrollBox)
+    if type(provider) ~= "table" then return nil, nil end
+    local getRoot = provider.GetRootNode
+    if type(getRoot) ~= "function" then return nil, nil end
+    local root = Addon.SafeCall(getRoot, provider)
+    if type(root) ~= "table" then return nil, nil end
+    return scrollBox, provider, root
+end
+
+local function advEntries(root)
+    local entries = {}
+    local minProfit = Addon.GetMinProfit()
+    for _, node in ipairs(nodeChildren(root)) do
+        local data = nodeData(node)
+        local info = type(data) == "table" and data.recipeInfo or nil
+        if type(info) == "table" and type(info.recipeID) == "number" then
+            local details = Core.GetProfit(info.recipeID)
+            if details and details.value >= minProfit then
+                table.insert(entries, { info = info, value = details.value })
+            end
+        end
+    end
+    table.sort(entries, function(left, right) return left.value > right.value end)
+    return entries
+end
+
+-- Rebuilds the "Profitable" group above every other section.
+-- Returns ok, countOrReason.
+function UI.RebuildProfitableSection()
+    local scrollBox, provider, root = listProvider()
+    if not scrollBox then return false, "no list" end
+
+    local existing = findAdvGroup(root)
+    if existing then removeNode(provider, existing) end
+
+    -- Templates: an existing group header and an existing recipe row.
+    local templateGroup, templateRecipe
+    for _, node in ipairs(nodeChildren(root)) do
+        local data = nodeData(node)
+        if type(data) == "table" then
+            if type(data.recipeInfo) == "table" and not templateRecipe then
+                templateRecipe = node
+            elseif type(data.categoryInfo) == "table" and not templateGroup then
+                templateGroup = node
+            end
+        end
+    end
+    if not templateGroup or not templateRecipe then return false, "no template" end
+
+    local entries = advEntries(root)
+    if #entries == 0 then return true, 0 end
+
+    local group = cloneNode(templateGroup)
+    group.data = {
+        group = 1,
+        categoryInfo = {
+            categoryId = -1,
+            group = 1,
+            uiOrder = -1,
+            recipes = {},
+            name = L.ADV_SECTION,
+        },
+        [ADV_FLAG] = true,
+    }
+
+    for index, entry in ipairs(entries) do
+        local child = cloneNode(templateRecipe)
+        child.data = { order = index, recipeInfo = entry.info }
+        insertNode(group, child, index)
+    end
+
+    if not insertNode(root, group, 1) then return false, "insert failed" end
+
+    local fullUpdate = scrollBox.FullUpdate
+    if type(fullUpdate) == "function" then Addon.SafeCall(fullUpdate, scrollBox) end
+
+    return true, #entries
+end
+
+-- Called from the poll tick and when the profession window opens.
+function UI.EnsureProfitableSection(force)
+    if not Addon.IsAdvEnabled() then return end
+    local scrollBox, provider, root = listProvider()
+    if not scrollBox then return end
+    if type(scrollBox.IsShown) == "function" and not scrollBox:IsShown() then return end
+
+    local exists = findAdvGroup(root) ~= nil
+    if not force and exists and UI._advVersion == Core._version then return end
+
+    local ok = UI.RebuildProfitableSection()
+    if ok then UI._advVersion = Core._version end
+end
+
+function UI.RemoveProfitableSection()
+    local _, provider, root = listProvider()
+    if not root then return false end
+    local existing = findAdvGroup(root)
+    if not existing then return true end
+    UI._advVersion = nil
+    return removeNode(provider, existing)
+end
+
+-- ==== Minimum-profit filter box (top of the recipe list) ====
+
+local function formatGold(copper)
+    local gold = (tonumber(copper) or 0) / 10000
+    if gold == math.floor(gold) then return tostring(math.floor(gold)) end
+    local text = string.format("%.2f", gold)
+    text = text:gsub("0+$", ""):gsub("%.$", "")
+    return text
+end
+
+function UI.SyncFilterBox()
+    if UI._filterBox then
+        UI._filterBox:SetText(formatGold(Addon.GetMinProfit()))
+    end
+end
+
+function UI.ApplyFilterBox(text)
+    local raw = tostring(text or "")
+    raw = raw:gsub(",", ".")
+    local value = tonumber(raw)
+    local copper = 0
+    if value and value > 0 then copper = math.floor(value * 10000 + 0.5) end
+    Addon.SetMinProfit(copper)
+    UI.SyncFilterBox()
+    UI.RefreshVisibleRows()
+    UI.EnsureProfitableSection(true)
+    return copper
+end
+
+function UI.EnsureFilterBox()
+    if UI._filterBox then
+        UI.SyncFilterBox()
+        return UI._filterBox
+    end
+
+    local page = _G.ProfessionsFrame and _G.ProfessionsFrame.CraftingPage
+    local list = page and page.RecipeList
+    if type(list) ~= "table" then return nil end
+    local search = list.SearchBox
+    if type(search) ~= "table" then return nil end
+
+    local box = CreateFrame("EditBox", "ProfessionsProfitMinBox", list, "InputBoxTemplate")
+    box:SetSize(52, 18)
+    box:SetAutoFocus(false)
+    box:SetMaxLetters(7)
+    box:SetJustifyH("CENTER")
+
+    local filter = list.FilterDropdown
+    if type(filter) == "table" then
+        box:SetPoint("RIGHT", filter, "LEFT", -4, 0)
+    else
+        box:SetPoint("TOPRIGHT", list, "TOPRIGHT", -8, -9)
+    end
+
+    -- Give the filter its own slot: search box keeps the left side, filter takes the rest.
+    search:ClearAllPoints()
+    search:SetPoint("TOPLEFT", list, "TOPLEFT", 13, -8)
+    if type(filter) == "table" then
+        search:SetPoint("RIGHT", box, "LEFT", -4, 0)
+    end
+
+    box:SetScript("OnEnterPressed", function(self)
+        UI.ApplyFilterBox(self:GetText())
+        self:ClearFocus()
+    end)
+    box:SetScript("OnEscapePressed", function(self)
+        UI.SyncFilterBox()
+        self:ClearFocus()
+    end)
+    box:SetScript("OnEditFocusLost", function(self)
+        UI.ApplyFilterBox(self:GetText())
+    end)
+    box:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(L.FILTER_TITLE, 1, 1, 1)
+        GameTooltip:AddLine(L.FILTER_TIP, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    box:SetScript("OnLeave", function() GameTooltip_Hide() end)
+
+    box:SetText(formatGold(Addon.GetMinProfit()))
+    UI._filterBox = box
+    return box
+end
+
+function UI.EnsureFilterBoxLater()
+    local function attempt() UI.EnsureFilterBox() end
+    if type(_G.C_Timer) == "table" and type(C_Timer.After) == "function" then
+        C_Timer.After(0, attempt)
+    else
+        attempt()
+    end
 end
 
 local function refreshButton(button)
@@ -164,18 +560,44 @@ local function refreshContainer(container)
     end
 end
 
+local function refreshScrollBox(scrollBox)
+    -- Canonical API first: the view knows every live element frame.
+    local forEach = scrollBox.ForEachFrame
+    if type(forEach) == "function" then
+        Addon.SafeCall(forEach, scrollBox, refreshButton)
+        return
+    end
+
+    local getFrames = scrollBox.GetFrames
+    if type(getFrames) == "function" then
+        local frames = Addon.SafeCall(getFrames, scrollBox)
+        if type(frames) == "table" then
+            for _, frame in ipairs(frames) do refreshButton(frame) end
+            return
+        end
+    end
+
+    refreshContainer(scrollBox)
+    local target = scrollBox.ScrollTarget
+    if type(target) ~= "table" and type(scrollBox.GetTarget) == "function" then
+        target = Addon.SafeCall(scrollBox.GetTarget, scrollBox)
+    end
+    refreshContainer(target)
+end
+
 function UI.RefreshVisibleRows()
     UI._rowCount = 0
     local scrollBox = UI.GetRecipeScrollBox()
     if not scrollBox then return 0 end
 
     local ok = pcall(function()
-        refreshContainer(scrollBox)
-        local target = scrollBox.ScrollTarget
-        if type(target) ~= "table" and type(scrollBox.GetTarget) == "function" then
-            target = Addon.SafeCall(scrollBox.GetTarget, scrollBox)
+        refreshScrollBox(scrollBox)
+        -- Safety net: rows seen earlier but not returned by the view right now.
+        for button in pairs(UI._rows) do
+            if type(button) == "table" and button:IsShown() then
+                refreshButton(button)
+            end
         end
-        refreshContainer(target)
     end)
     if not ok then return 0 end
     return UI._rowCount
@@ -196,9 +618,296 @@ function UI.RequestRefresh()
     end
 end
 
+-- Price database changes are detected by comparing the exact prices we already used.
+-- Cheap (table lookups only) and independent of Auctionator's optional update callback.
+function UI.StartPolling()
+    if UI._polling then return end
+    if type(_G.C_Timer) ~= "table" or type(C_Timer.NewTicker) ~= "function" then return end
+    local interval = Config.POLL_INTERVAL
+    if type(interval) ~= "number" or interval <= 0 then interval = 2 end
+
+    UI._polling = true
+    C_Timer.NewTicker(interval, function()
+        if not Addon.IsEnabled() then return end
+        local scrollBox = UI.GetRecipeScrollBox()
+        if not scrollBox or not scrollBox:IsShown() then return end
+
+        local visibleRecipes = {}
+        local pending = false
+        for button in pairs(UI._rows) do
+            if type(button) == "table" and button:IsShown() then
+                local recipeID = button.ProfessionsProfit_RecipeID
+                if recipeID then
+                    visibleRecipes[recipeID] = true
+                    if not button.ProfessionsProfit_HasValue then pending = true end
+                end
+            end
+        end
+
+        UI._pollTicks = (UI._pollTicks or 0) + 1
+        local retryEvery = Config.RETRY_POLLS or 5
+        local retryPending = pending and retryEvery > 0 and (UI._pollTicks % retryEvery == 0)
+
+        -- Rows without any price have nothing to compare: retry them from time to time.
+        if retryPending or Core.PricesChanged(visibleRecipes) then
+            Core.Invalidate()
+            UI.RefreshVisibleRows()
+        end
+
+        UI.EnsureProfitableSection()
+    end)
+end
+
+-- ==== Item tooltip ====
+
+local function tooltipItemID(tooltip)
+    local getItem = tooltip and tooltip.GetItem
+    if type(getItem) ~= "function" then return nil end
+    -- Plain pcall: Addon.SafeCall returns only the first value, and the item link
+    -- is the second one.
+    local ok, _, link = pcall(getItem, tooltip)
+    if not ok or type(link) ~= "string" then return nil end
+    -- The link can be a restricted value on 12.x clients: never let matching it
+    -- break the tooltip.
+    local matched, itemID = pcall(string.match, link, "item:(%d+)")
+    if not matched or not itemID then return nil end
+    local converted, number = pcall(tonumber, itemID)
+    if not converted then return nil end
+    return number
+end
+
+-- Never call tonumber on a value that may be restricted/secret: only the two
+-- plain types are converted, and conversion itself is guarded.
+local function asItemID(value)
+    if type(value) == "number" then return value end
+    if type(value) == "string" then
+        local ok, number = pcall(tonumber, value)
+        return ok and number or nil
+    end
+    return nil
+end
+
+local function addRow(tooltip, left, right, color)
+    color = color or Config.COLOR_PRICE
+    tooltip:AddDoubleLine(left, right,
+        Config.COLOR_MUTED[1], Config.COLOR_MUTED[2], Config.COLOR_MUTED[3],
+        color[1], color[2], color[3])
+end
+
+-- Diagnostics only: why a tooltip got (or did not get) its profit lines.
+function UI.LogTooltipItem(itemID, spell, reason, value)
+    local log = UI._tooltipLog
+    if type(log) ~= "table" then
+        log = {}
+        UI._tooltipLog = log
+    end
+    table.insert(log, 1, { itemID = itemID, spell = spell, reason = reason, value = value })
+    for index = 4, #log do log[index] = nil end
+end
+
+function UI.GetTooltipLog()
+    return UI._tooltipLog or {}
+end
+
+local function drawProfit(tooltip, details)
+    local profitColor
+    if details.value < 0 then
+        profitColor = Config.COLOR_LOSS
+    elseif details.partial then
+        profitColor = Config.COLOR_PARTIAL
+    else
+        profitColor = Config.COLOR_PROFIT
+    end
+
+    tooltip:AddLine(" ")
+
+    -- What the crafted item brings in on the auction house (after Auctionator's
+    -- cut), then the profit and the cost it was calculated from. All three come
+    -- from Auctionator's price database; the "xN" suffix marks a craft that
+    -- produces several items at once.
+    local valueText = Addon.FormatMoney(details.saleValue)
+    if type(details.count) == "number" and details.count > 1 then
+        valueText = valueText .. " x" .. details.count
+    end
+    addRow(tooltip, L.TT_VALUE, valueText, Config.COLOR_PRICE)
+    addRow(tooltip, L.TT_PROFIT, Addon.FormatProfit(details.value, details.partial), profitColor)
+    addRow(tooltip, L.TT_COST, Addon.FormatMoney(details.cost), Config.COLOR_COST)
+    tooltip:Show()
+end
+
+-- Remembers which recipe the tooltip is being built for. Called from the Set*
+-- hooks, before the tooltip is finished: recipe tooltips are rebuilt several
+-- times (product stats), and by the end GetItem() may return the product.
+-- `itemID` is passed explicitly by SetItemKey/SetItemByID: in the modern auction
+-- house the tooltip's own link is the crafted product, while the argument is the
+-- recipe item that is actually listed.
+local function noteRecipeItem(tooltip, itemID)
+    if type(itemID) ~= "number" then itemID = tooltipItemID(tooltip) end
+    if not itemID then return end
+
+    if Core.GetRecipeSpellForItem(itemID) then
+        local details = Core.GetProfitForItem(itemID)
+        tooltip.ProfessionsProfitState = {
+            recipeItemID = itemID,
+            productItemID = details and details.outputItemID or nil,
+        }
+        return
+    end
+
+    local state = tooltip.ProfessionsProfitState
+    if not (type(state) == "table" and state.productItemID == itemID) then
+        tooltip.ProfessionsProfitState = nil
+    end
+end
+
+UI.NoteTooltipItem = noteRecipeItem
+
+-- Draws the lines on a finished tooltip. The recipe is taken from the current
+-- item or, when the tooltip now shows the crafted product, from the remembered
+-- recipe (see noteRecipeItem).
+function UI.AddRecipeProfitToTooltip(tooltip)
+    if type(tooltip) ~= "table" then return end
+    if not Addon.IsEnabled() or not Addon.IsAuctionTooltipEnabled() then return end
+
+    local itemID = tooltipItemID(tooltip)
+    local state = tooltip.ProfessionsProfitState
+    local recipeItemID
+    if itemID and Core.GetRecipeSpellForItem(itemID) then
+        recipeItemID = itemID
+    elseif type(state) == "table" and (itemID == nil or itemID == state.productItemID) then
+        recipeItemID = state.recipeItemID
+    end
+    if not recipeItemID then return end
+
+    local details, reason = Core.GetProfitForItem(recipeItemID)
+    local spell = Core.GetRecipeSpellForItem(recipeItemID)
+    if not details then
+        UI.LogTooltipItem(recipeItemID, spell, reason or "REASON_ERROR")
+        return
+    end
+    UI.LogTooltipItem(recipeItemID, spell, nil, details.value)
+    drawProfit(tooltip, details)
+end
+
+-- Item tooltips on this client are rebuilt in several passes (recipe -> product
+-- stats -> prices), so anything added from inside SetItem is wiped. Draw one
+-- frame later, when the tooltip is complete. The token is per tooltip: a draw
+-- for one frame must not cancel the draw for another one (GameTooltip and
+-- comparison/ItemRef tooltips can be filled in the same frame).
+local function scheduleDraw(tooltip)
+    if type(tooltip) ~= "table" then return end
+    tooltip.ProfessionsProfitDrawToken = (tooltip.ProfessionsProfitDrawToken or 0) + 1
+    local token = tooltip.ProfessionsProfitDrawToken
+
+    local function run()
+        if token ~= tooltip.ProfessionsProfitDrawToken then return end
+        if type(tooltip) ~= "table" then return end
+        if type(tooltip.IsShown) == "function" and not tooltip:IsShown() then return end
+        UI.AddRecipeProfitToTooltip(tooltip)
+    end
+
+    if type(_G.C_Timer) == "table" and type(C_Timer.After) == "function" then
+        C_Timer.After(0, run)
+    else
+        run()
+    end
+end
+
+-- SetItemKey(itemID, ...) / SetItemByID(itemID): the argument is the listed item,
+-- even when the tooltip itself already shows the crafted product.
+local function hookItemID(method, arg1)
+    if method == "SetItemKey" or method == "SetItemByID" then
+        return asItemID(arg1)
+    end
+    return nil
+end
+
+-- Modern clients fire this after every item tooltip is built, including the
+-- auction house's SetItemKey path where the tooltip's own link can be the
+-- crafted product. The Set* hooks above still provide the state for older
+-- clients; the deferred draw makes the two paths collapse into one.
+local function tryTooltipDataProcessor()
+    local processor = _G.TooltipDataProcessor
+    if type(processor) ~= "table" or type(processor.AddTooltipPostCall) ~= "function" then return false end
+    local enum = _G.Enum and Enum.TooltipDataType
+    local itemType = enum and enum.Item
+    if itemType == nil then return false end
+
+    local function isMainTooltip(tooltip)
+        return tooltip == _G.GameTooltip or tooltip == _G.ItemRefTooltip
+    end
+
+    local ok = pcall(processor.AddTooltipPostCall, itemType, function(tooltip, data)
+        if not isMainTooltip(tooltip) then return end
+        local itemID = asItemID(data and data.id)
+        local success = pcall(function()
+            noteRecipeItem(tooltip, itemID)
+            scheduleDraw(tooltip)
+        end)
+        return success
+    end)
+    return ok
+end
+
+function UI.TryHookTooltip()
+    if UI._tooltipHooked then
+        -- The item hooks are in place; TooltipDataProcessor/Enum may not have
+        -- been ready on an earlier event, so retry only that part.
+        if not UI._processorRegistered then
+            UI._processorRegistered = tryTooltipDataProcessor()
+            if UI._processorRegistered then
+                UI._tooltipMode = "dataprocessor+deferred"
+            end
+        end
+        return true
+    end
+
+    -- Hook the Set* methods (the same entry points Auctionator uses): they are
+    -- the only reliable way to know which item the tooltip is being built for.
+    -- SetItemKey is the modern auction house ("browse results") entry point.
+    local methods = { "SetItem", "SetHyperlink", "SetAuctionItem", "SetItemByID", "SetItemByGUID", "SetItemKey" }
+    local hooked = false
+    local frames = { _G.GameTooltip, _G.ItemRefTooltip }
+    for _, frame in ipairs(frames) do
+        if frame then
+            -- A new tooltip starts with SetOwner: forget the previous recipe.
+            if type(frame.SetOwner) == "function" then
+                pcall(hooksecurefunc, frame, "SetOwner", function(tooltip)
+                    tooltip.ProfessionsProfitState = nil
+                end)
+            end
+            for _, method in ipairs(methods) do
+                if type(frame[method]) == "function" then
+                    local ok = pcall(hooksecurefunc, frame, method, function(tooltip, arg1)
+                        noteRecipeItem(tooltip, hookItemID(method, arg1))
+                        scheduleDraw(tooltip)
+                    end)
+                    if ok then hooked = true end
+                end
+            end
+        end
+    end
+    local processor = tryTooltipDataProcessor()
+    UI._processorRegistered = processor
+    UI._tooltipMode = processor and "dataprocessor+deferred" or (hooked and "deferred" or nil)
+    UI._tooltipHooked = hooked or processor
+    return UI._tooltipHooked
+end
+
+function UI.GetTooltipHookMode()
+    return UI._tooltipMode
+end
+
+function UI.IsTooltipHooked()
+    return UI._tooltipHooked == true
+end
+
 -- ==== Hook installation ====
 
 function UI.TryHook()
+    -- Independent from the recipe list: the item tooltip works on its own.
+    UI.TryHookTooltip()
+
     local mixin = _G.ProfessionsRecipeListRecipeMixin
     if type(mixin) ~= "table" or type(mixin.Init) ~= "function" then
         return false, "REASON_MIXIN"
@@ -210,13 +919,17 @@ function UI.TryHook()
     end
 
     Core.RegisterAuctionator()
+    UI.StartPolling()
+    UI.EnsureFilterBoxLater()
 
     -- Rows may have been created before the hook (e.g. the list was built earlier).
     if UI.GetRecipeScrollBox() then
         if type(_G.C_Timer) == "table" and type(C_Timer.After) == "function" then
             C_Timer.After(0, function() UI.RefreshVisibleRows() end)
+            C_Timer.After(1, function() UI.EnsureProfitableSection() end)
         else
             UI.RefreshVisibleRows()
+            UI.EnsureProfitableSection()
         end
     end
     return true, nil
