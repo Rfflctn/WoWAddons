@@ -77,11 +77,20 @@ function UI.UpdateRow(button)
     local result = Core.GetProfit(recipeID)
     button.ProfessionsProfit_HasValue = result ~= nil
     if not result then hideRow(button); return end
-    if result.value < Addon.GetMinProfit() then hideRow(button); return end
+    -- 0 = no threshold: negative values stay visible (red) so the user can see
+    -- which recipe loses the least.
+    if not Addon.PassesProfitFilter(result.value) then hideRow(button); return end
 
     local label = ensureLabel(button)
     label:SetText(Addon.FormatProfit(result.value, result.partial))
-    local color = result.partial and Config.COLOR_PARTIAL or Config.COLOR_PROFIT
+    local color
+    if result.value < 0 then
+        color = Config.COLOR_LOSS
+    elseif result.partial then
+        color = Config.COLOR_PARTIAL
+    else
+        color = Config.COLOR_PROFIT
+    end
     label:SetVertexColor(color[1], color[2], color[3])
     label:Show()
     fitLabel(button, label)
@@ -356,9 +365,17 @@ local function collectEntries(node, out, seen, minProfit)
     end
 end
 
+-- The "Profitable" section never lists losses, even when the minimum-profit
+-- filter is 0 (which shows negative rows in the normal recipe tree).
+local function advMinProfit()
+    local minProfit = Addon.GetMinProfit()
+    if type(minProfit) ~= "number" or minProfit < 0 then return 0 end
+    return minProfit
+end
+
 local function advEntries(root)
     local entries = {}
-    collectEntries(root, entries, {}, Addon.GetMinProfit())
+    collectEntries(root, entries, {}, advMinProfit())
     table.sort(entries, function(left, right) return left.value > right.value end)
     return entries
 end
@@ -820,7 +837,13 @@ local function drawProfit(tooltip, details)
     addRow(tooltip, L.TT_VALUE, valueText, Config.COLOR_PRICE)
     addRow(tooltip, L.TT_PROFIT, Addon.FormatProfit(details.value, details.partial), profitColor)
     addRow(tooltip, L.TT_COST, Addon.FormatMoney(details.cost), Config.COLOR_COST)
-    tooltip:Show()
+
+    -- Only re-show a tooltip that is already visible (the lines were appended to
+    -- a finished tooltip and it has to recalculate its size). Showing a tooltip
+    -- that is still being built would flash a half-built frame on screen.
+    if type(tooltip.IsShown) == "function" and Addon.SafeCall(tooltip.IsShown, tooltip) then
+        Addon.SafeCall(tooltip.Show, tooltip)
+    end
 end
 
 -- Remembers which recipe the tooltip is being built for. Called from the Set*
@@ -850,6 +873,31 @@ end
 
 UI.NoteTooltipItem = noteRecipeItem
 
+-- The same tooltip is reached from several places: the Set* hooks, the
+-- TooltipDataProcessor post-call and the deferred safety draw. Appending the
+-- same block twice makes the tooltip jump and looks like flicker, so remember
+-- what was drawn and how many lines the tooltip had afterwards. A rebuild
+-- (recipe -> product stats, price refresh, re-set by Auctionator) clears the
+-- lines, so the count drops below the recorded one and the block is drawn again.
+local function profitBlockKey(recipeItemID, details)
+    return table.concat({
+        tostring(recipeItemID),
+        tostring(details.value),
+        tostring(details.saleValue),
+        tostring(details.cost),
+        tostring(details.count),
+        tostring(details.partial),
+    }, "|")
+end
+
+local function profitBlockDrawn(tooltip, key)
+    if tooltip.ProfessionsProfitBlockKey ~= key then return false end
+    local recorded = tooltip.ProfessionsProfitBlockLines
+    local current = Addon.SafeCall(tooltip.NumLines, tooltip)
+    if type(recorded) ~= "number" or type(current) ~= "number" then return true end
+    return current >= recorded
+end
+
 -- Draws the lines on a finished tooltip. The recipe is taken from the current
 -- item or, when the tooltip now shows the crafted product, from the remembered
 -- recipe (see noteRecipeItem).
@@ -873,15 +921,24 @@ function UI.AddRecipeProfitToTooltip(tooltip)
         UI.LogTooltipItem(recipeItemID, spell, reason or "REASON_ERROR")
         return
     end
+
+    local key = profitBlockKey(recipeItemID, details)
+    if profitBlockDrawn(tooltip, key) then return end
+
     UI.LogTooltipItem(recipeItemID, spell, nil, details.value)
     drawProfit(tooltip, details)
+    tooltip.ProfessionsProfitBlockKey = key
+    tooltip.ProfessionsProfitBlockLines = Addon.SafeCall(tooltip.NumLines, tooltip)
 end
 
--- Item tooltips on this client are rebuilt in several passes (recipe -> product
--- stats -> prices), so anything added from inside SetItem is wiped. Draw one
--- frame later, when the tooltip is complete. The token is per tooltip: a draw
--- for one frame must not cancel the draw for another one (GameTooltip and
--- comparison/ItemRef tooltips can be filled in the same frame).
+-- Safety net for the Set* hooks: item tooltips on this client are rebuilt in
+-- several passes (recipe -> product stats -> prices), and anything added from
+-- inside SetItem can be wiped by a later pass. Drawing synchronously from the
+-- TooltipDataProcessor post-call already covers the finished tooltip; this
+-- deferred draw only fills the block back in when that path did not run.
+-- The token is per tooltip: a draw for one frame must not cancel the draw for
+-- another one (GameTooltip and comparison/ItemRef tooltips can be filled in the
+-- same frame). UI.AddRecipeProfitToTooltip never adds the block twice.
 local function scheduleDraw(tooltip)
     if type(tooltip) ~= "table" then return end
     tooltip.ProfessionsProfitDrawToken = (tooltip.ProfessionsProfitDrawToken or 0) + 1
@@ -912,8 +969,9 @@ end
 
 -- Modern clients fire this after every item tooltip is built, including the
 -- auction house's SetItemKey path where the tooltip's own link can be the
--- crafted product. The Set* hooks above still provide the state for older
--- clients; the deferred draw makes the two paths collapse into one.
+-- crafted product. This is the only place where the lines are drawn in the same
+-- frame the tooltip appears; the Set* hooks below only keep the recipe state and
+-- arm the deferred safety net for older clients.
 local function tryTooltipDataProcessor()
     local processor = _G.TooltipDataProcessor
     if type(processor) ~= "table" or type(processor.AddTooltipPostCall) ~= "function" then return false end
@@ -930,6 +988,11 @@ local function tryTooltipDataProcessor()
         local itemID = asItemID(data and data.id)
         local success = pcall(function()
             noteRecipeItem(tooltip, itemID)
+            -- Draw in the same frame the tooltip is built: a deferred draw leaves
+            -- one frame where the tooltip is shown without our block, and on
+            -- recipe tooltips that get rebuilt (item data, Auctionator prices)
+            -- that reads as constant flicker.
+            UI.AddRecipeProfitToTooltip(tooltip)
             scheduleDraw(tooltip)
         end)
         return success
@@ -944,7 +1007,7 @@ function UI.TryHookTooltip()
         if not UI._processorRegistered then
             UI._processorRegistered = tryTooltipDataProcessor()
             if UI._processorRegistered then
-                UI._tooltipMode = "dataprocessor+deferred"
+                UI._tooltipMode = "dataprocessor+sync"
             end
         end
         return true
@@ -977,7 +1040,7 @@ function UI.TryHookTooltip()
     end
     local processor = tryTooltipDataProcessor()
     UI._processorRegistered = processor
-    UI._tooltipMode = processor and "dataprocessor+deferred" or (hooked and "deferred" or nil)
+    UI._tooltipMode = processor and "dataprocessor+sync" or (hooked and "deferred" or nil)
     UI._tooltipHooked = hooked or processor
     return UI._tooltipHooked
 end

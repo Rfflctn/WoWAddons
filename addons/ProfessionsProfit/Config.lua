@@ -36,7 +36,8 @@ Config.COLOR_LOSS = { 0.90, 0.45, 0.40 }
 -- tree API is undocumented, so the section is opt-in until it proves stable.
 Config.ADV_SECTION_DEFAULT = false
 
--- Negative and zero profit values are hidden by the minimum-profit filter
--- (ProfessionsProfitDB.minProfit, edited in the box at the top of the recipe list).
+-- Minimum-profit filter (ProfessionsProfitDB.minProfit, edited in the box at the
+-- top of the recipe list). 0 = no threshold: loss-making rows stay visible in the
+-- recipe list (red). The "Profitable" section (/pp adv) never lists losses.
 
 _G.ProfessionsProfit = Addon

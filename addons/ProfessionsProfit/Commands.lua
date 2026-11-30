@@ -69,7 +69,7 @@ local function printSelectedRecipe()
         end
         Addon.Log("INFO", L.DIAG_UNPRICED, table.concat(parts, ", "))
     end
-    if details.value <= 0 then
+    if not Addon.PassesProfitFilter(details.value) then
         Addon.Log("INFO", L.DIAG_ROW_HIDDEN, L10n.TL("REASON_NEGATIVE"))
     end
 end

@@ -7,7 +7,7 @@ _G.ProfessionsProfit = _G.ProfessionsProfit or {}
 local Addon = _G.ProfessionsProfit
 
 Addon.NAME = "ProfessionsProfit"
-Addon.VERSION = "0.4.0"
+Addon.VERSION = "0.5.0"
 Addon.DB_SCHEMA = 1
 
 -- pcall wrapper: first result or nil (never throws). Call sites use `local x = SafeCall(f)`.
@@ -81,7 +81,8 @@ function Addon.GetActiveSkillLineID()
 end
 
 -- Minimum profit to show, in copper. Per profession when the skill line is known,
--- otherwise the global value. Rows below this value are hidden.
+-- otherwise the global value. 0 means "no threshold": every priced recipe is
+-- visible, including loss-making ones (handy to pick the least bad way to level).
 function Addon.GetMinProfit()
     local db = _G.ProfessionsProfitDB
     local skillLineID = Addon.GetActiveSkillLineID()
@@ -109,6 +110,16 @@ function Addon.SetMinProfit(copper)
         db.minProfit = copper
     end
     return copper
+end
+
+-- Row visibility for the recipe list: a zero (or empty) filter shows everything,
+-- negatives included; a positive filter keeps values at or above the threshold.
+-- The "Profitable" section does not use this helper: it never lists losses.
+function Addon.PassesProfitFilter(value, minProfit)
+    if type(value) ~= "number" then return false end
+    if type(minProfit) ~= "number" then minProfit = Addon.GetMinProfit() end
+    if minProfit <= 0 then return true end
+    return value >= minProfit
 end
 
 function Addon.IsEnabled()

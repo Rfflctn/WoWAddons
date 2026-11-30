@@ -25,7 +25,7 @@ ProfessionsProfitLocale = {
         TT_VALUE = "Value",
 
         FILTER_TITLE = "Minimum profit",
-        FILTER_TIP = "Rows with profit below this value are hidden. In gold, decimals allowed (0.5 = 50s). Empty or 0 - hide only negative values. Each profession has its own value.",
+        FILTER_TIP = "Rows with profit below this value are hidden. In gold, decimals allowed (0.5 = 50s). Empty or 0 - show all recipes, including loss-making ones (negative profit is shown in red). The \"Profitable\" section still lists only non-negative recipes. Each profession has its own value.",
 
         DIAG_TITLE = "Diagnostics:",
         DIAG_AUCTIONATOR = "Auctionator: %s",
@@ -72,7 +72,7 @@ ProfessionsProfitLocale = {
         REASON_OUTPUT_PRICE = "no auction price in Auctionator for the output item",
         REASON_CALC = "calculation failed",
         REASON_ERROR = "unexpected error",
-        REASON_NEGATIVE = "profit is zero or negative (hidden by design)",
+        REASON_NEGATIVE = "profit is below the minimum-profit filter",
         REASON_NO_RECIPE_DATA = "no recipe data for this item",
     },
     ruRU = {
@@ -97,7 +97,7 @@ ProfessionsProfitLocale = {
         TT_VALUE = "Стоимость",
 
         FILTER_TITLE = "Минимальная прибыль",
-        FILTER_TIP = "Строки с прибылью ниже этого значения не показываются. В золоте, можно с дробью (0.5 = 50с). Пусто или 0 — скрывать только отрицательные. У каждой профессии своё значение.",
+        FILTER_TIP = "Строки с прибылью ниже этого значения не показываются. В золоте, можно с дробью (0.5 = 50с). Пусто или 0 — показывать все рецепты, включая убыточные (отрицательная прибыль выделена красным). В раздел «Выгодное» убыточные не попадают. У каждой профессии своё значение.",
 
         DIAG_TITLE = "Диагностика:",
         DIAG_AUCTIONATOR = "Auctionator: %s",
@@ -144,7 +144,7 @@ ProfessionsProfitLocale = {
         REASON_OUTPUT_PRICE = "в Auctionator нет аукционной цены на предмет-результат",
         REASON_CALC = "расчёт не удался",
         REASON_ERROR = "непредвиденная ошибка",
-        REASON_NEGATIVE = "доход нулевой или отрицательный (скрыт по настройке)",
+        REASON_NEGATIVE = "доход ниже фильтра минимальной прибыли",
         REASON_NO_RECIPE_DATA = "для этого предмета нет данных рецепта",
     },
 }
