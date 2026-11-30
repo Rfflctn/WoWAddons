@@ -130,6 +130,8 @@ local function handleCommand(message)
         printDiagnostics()
     elseif message == "explore" then
         UI.DumpRecipeListStructure()
+    elseif message == "header" then
+        UI.DumpProfessionHeader()
     elseif message == "ah" then
         Addon.Log("INFO", L.DIAG_AH_TOOLTIP, statusText(Addon.IsAuctionTooltipEnabled()))
     elseif message == "ah on" then
@@ -142,10 +144,12 @@ local function handleCommand(message)
         Addon.Log("INFO", L.DIAG_ADV, statusText(Addon.IsAdvEnabled()))
     elseif message == "adv on" then
         Addon.SetAdvEnabled(true)
+        UI.SyncAdvCheck()
         UI.EnsureProfitableSection(true)
         Addon.Log("INFO", L.CMD_ADV_ON)
     elseif message == "adv off" then
         Addon.SetAdvEnabled(false)
+        UI.SyncAdvCheck()
         UI.RemoveProfitableSection()
         Addon.Log("INFO", L.CMD_ADV_OFF)
     elseif message == "adv build" then

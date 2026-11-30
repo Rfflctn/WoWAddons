@@ -12,7 +12,7 @@ ProfessionsProfitLocale = {
         CMD_OFF = "Profit display disabled.",
         CMD_AH_ON = "Item tooltip profit enabled.",
         CMD_AH_OFF = "Item tooltip profit disabled.",
-        CMD_HELP = "Commands: /pp on|off - toggle recipe list | /pp ah on|off - toggle item tooltip | /pp adv on|off|build - profitable section | /pp min <gold> - minimum profit | /pp debug - diagnostics | /pp explore - recipe list internals | /pp help",
+        CMD_HELP = "Commands: /pp on|off - toggle recipe list | /pp ah on|off - toggle item tooltip | /pp adv on|off|build - profitable section | /pp min <gold> - minimum profit | /pp debug - diagnostics | /pp explore - recipe list internals | /pp header - profession window header frames | /pp help",
         CMD_STATUS = "Display: %s",
         CMD_MIN = "Minimum profit: %s gold.",
 
@@ -20,6 +20,7 @@ ProfessionsProfitLocale = {
         TT_COST = "Craft cost",
 
         ADV_SECTION = "Profitable",
+        ADV_CHECK_TIP = "Show or hide the \"Profitable\" group above the recipe categories. Same as /pp adv on|off.",
         CMD_ADV_ON = "Profitable section enabled.",
         CMD_ADV_OFF = "Profitable section disabled.",
         TT_VALUE = "Value",
@@ -84,7 +85,7 @@ ProfessionsProfitLocale = {
         CMD_OFF = "Показ прибыли выключен.",
         CMD_AH_ON = "Прибыль в тултипе предмета включена.",
         CMD_AH_OFF = "Прибыль в тултипе предмета выключена.",
-        CMD_HELP = "Команды: /pp on|off — список рецептов | /pp ah on|off — тултип предмета | /pp adv on|off|build — раздел «Выгодное» | /pp min <золото> — минимальная прибыль | /pp debug — диагностика | /pp explore — внутренности списка рецептов | /pp help",
+        CMD_HELP = "Команды: /pp on|off — список рецептов | /pp ah on|off — тултип предмета | /pp adv on|off|build — раздел «Выгодное» | /pp min <золото> — минимальная прибыль | /pp debug — диагностика | /pp explore — внутренности списка рецептов | /pp header — фреймы шапки окна профессии | /pp help",
         CMD_STATUS = "Показ: %s",
         CMD_MIN = "Минимальная прибыль: %s золота.",
 
@@ -92,6 +93,7 @@ ProfessionsProfitLocale = {
         TT_COST = "Себестоимость",
 
         ADV_SECTION = "Выгодное",
+        ADV_CHECK_TIP = "Показывать или скрывать раздел «Выгодное» над категориями рецептов. То же самое, что /pp adv on|off.",
         CMD_ADV_ON = "Раздел «Выгодное» включён.",
         CMD_ADV_OFF = "Раздел «Выгодное» выключен.",
         TT_VALUE = "Стоимость",

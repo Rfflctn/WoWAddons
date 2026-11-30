@@ -40,18 +40,24 @@ end
 local function hideRow(button)
     local label = button and button.ProfessionsProfit_Label
     if label then label:Hide() end
+    -- Give the whole row back to the recipe name: 0 means "auto width" for a
+    -- FontString, so a previously clamped caption is not left truncated.
+    local name = button and button.Label
+    if type(name) == "table" then name:SetWidth(0) end
 end
 
 -- Keep the recipe name from sliding under our value: Blizzard already clamps
--- Label width for the craftable Count, we only shrink it further when needed.
+-- Label width for the craftable Count, we only shrink it further. The gap is a
+-- little wider than the label offset so the last letters never touch the number.
 local function fitLabel(button, label)
+    if type(label) ~= "table" then return end
     local width = button:GetWidth()
     local labelWidth = label:GetStringWidth()
     if type(width) ~= "number" or width <= 0 then return end
     if type(labelWidth) ~= "number" or labelWidth <= 0 then return end
 
     local name = button.Label
-    if not name then return end
+    if type(name) ~= "table" then return end
 
     local countWidth = 0
     local count = button.Count
@@ -60,10 +66,42 @@ local function fitLabel(button, label)
         if type(textWidth) == "number" then countWidth = textWidth end
     end
 
-    local maxWidth = width - labelWidth - countWidth - math.abs(Config.LABEL_X) - 6
-    local current = name:GetWidth()
-    if maxWidth > 0 and type(current) == "number" and current > maxWidth then
+    local maxWidth
+    local labelLeft = Addon.SafeCall(label.GetLeft, label)
+    local nameLeft = Addon.SafeCall(name.GetLeft, name)
+    if type(labelLeft) == "number" and type(nameLeft) == "number" then
+        -- Screen coordinates account for the recipe name's indent (icon space)
+        -- and for the craftable Count sitting between the name and our value.
+        maxWidth = labelLeft - nameLeft - countWidth - 8
+    else
+        maxWidth = width - labelWidth - countWidth - math.abs(Config.LABEL_X) - 8
+    end
+    if maxWidth > 0 then
+        -- Always apply: Blizzard resets the width when a pooled row is reused,
+        -- and a single line must be cut with "..." instead of running under us.
+        if type(name.SetWordWrap) == "function" then name:SetWordWrap(false) end
         name:SetWidth(maxWidth)
+    end
+end
+
+-- Blizzard rewrites the row name after our update (row reuse, list refresh).
+-- Re-clamp right after that so the name never overlaps the value.
+local function hookRowName(button)
+    if type(button) ~= "table" or button.ProfessionsProfit_NameHooked then return end
+    local name = button.Label
+    if type(name) ~= "table" then return end
+    button.ProfessionsProfit_NameHooked = true
+
+    local refit = function()
+        local label = button.ProfessionsProfit_Label
+        if type(label) == "table" and Addon.SafeCall(label.IsShown, label) then
+            fitLabel(button, label)
+        end
+    end
+    for _, method in ipairs({ "SetText", "SetFormattedText" }) do
+        if type(name[method]) == "function" then
+            pcall(hooksecurefunc, name, method, refit)
+        end
     end
 end
 
@@ -94,6 +132,20 @@ function UI.UpdateRow(button)
     label:SetVertexColor(color[1], color[2], color[3])
     label:Show()
     fitLabel(button, label)
+
+    -- Widths can be 0 on the very first draw of a pooled row: refit once the
+    -- row has its final layout (same frame, after Blizzard's own sizing).
+    hookRowName(button)
+    if type(_G.C_Timer) == "table" and type(C_Timer.After) == "function" then
+        C_Timer.After(0, function()
+            if type(button) == "table" then
+                local delayed = button.ProfessionsProfit_Label
+                if type(delayed) == "table" and Addon.SafeCall(delayed.IsShown, delayed) then
+                    fitLabel(button, delayed)
+                end
+            end
+        end)
+    end
 end
 
 local function resolveRecipeInfo(data)
@@ -305,14 +357,28 @@ local function insertChild(parent, payload, index)
     return false
 end
 
-local function removeNode(provider, node)
+local function removeNode(provider, node, root)
+    if type(node) ~= "table" then return false end
+
+    -- pcall success is not proof: some methods exist but only detach the visual
+    -- node, leaving the data provider entry in place (the row comes back on the
+    -- next layout). Verify against the live tree instead.
+    local function gone()
+        if type(root) ~= "table" then return true end
+        for _, child in ipairs(nodeChildren(root)) do
+            if child == node then return false end
+        end
+        return true
+    end
+
+    -- Only node-scoped removal: provider:Remove(node) may be interpreted as an
+    -- index and delete a category instead of our group on this client.
     local attempts = {
         function() return node:Remove() end,
         function() return node:RemoveFromParent() end,
-        function() return provider:Remove(node) end,
     }
     for _, attempt in ipairs(attempts) do
-        if pcall(attempt) then return true end
+        if pcall(attempt) and gone() then return true end
     end
     return false
 end
@@ -392,7 +458,7 @@ function UI.RebuildProfitableSection()
     UI._advStats.builds = (UI._advStats.builds or 0) + 1
 
     local existing = findAdvGroup(root)
-    if existing then removeNode(provider, existing) end
+    if existing then removeNode(provider, existing, root) end
 
     local entries = advEntries(root)
     if #entries == 0 then return true, 0 end
@@ -424,7 +490,7 @@ function UI.RebuildProfitableSection()
 
     if not ok then
         local broken = findAdvGroup(root)
-        if broken then removeNode(provider, broken) end
+        if broken then removeNode(provider, broken, root) end
         return false, tostring(err)
     end
 
@@ -503,7 +569,17 @@ function UI.RemoveProfitableSection()
     UI._advLastBuild = nil
     UI._advRetryAt = nil
     if not existing then return true end
-    return removeNode(provider, existing)
+
+    -- No forced list refresh here: the data provider notifies the scroll box
+    -- itself (the same way an insert shows the group immediately), while
+    -- FullUpdate/FlushDataProvider proved destructive on this client.
+    local removed = removeNode(provider, existing, root)
+    local _, _, freshRoot = listProvider()
+    local stillThere = type(freshRoot) == "table" and findAdvGroup(freshRoot) ~= nil
+    if stillThere and not removed then
+        Addon.Log("WARN", "profitable section: node removal failed")
+    end
+    return removed or not stillThere
 end
 
 -- ==== Minimum-profit filter box (top of the recipe list) ====
@@ -537,6 +613,7 @@ function UI.HookProfessionChanged()
         -- rebuilt by Blizzard anyway, and touching them here provokes extra list
         -- rebuilds (and makes the "Profitable" section flicker).
         UI.SyncFilterBox()
+        UI.EnsureAdvCheck()
     end)
     UI._profChangedHooked = ok
     return ok
@@ -553,6 +630,25 @@ function UI.ApplyFilterBox(text)
     UI.RefreshVisibleRows()
     UI.EnsureProfitableSection(true)
     return copper
+end
+
+-- Keeps the header row of the recipe list balanced: search box on the left, our
+-- minimum-profit field, Blizzard's "Filter" dropdown and (once created) the
+-- "Profitable" toggle at the right end. Called whenever a part is added.
+function UI.FitFilterRow()
+    local page = _G.ProfessionsFrame and _G.ProfessionsFrame.CraftingPage
+    local list = page and page.RecipeList
+    local search = list and list.SearchBox
+    if type(list) ~= "table" or type(search) ~= "table" then return false end
+
+    search:ClearAllPoints()
+    search:SetPoint("TOPLEFT", list, "TOPLEFT", 13, -8)
+    if type(UI._filterBox) == "table" then
+        search:SetPoint("RIGHT", UI._filterBox, "LEFT", -4, 0)
+    else
+        search:SetPoint("RIGHT", list, "RIGHT", -8, 0)
+    end
+    return true
 end
 
 function UI.EnsureFilterBox()
@@ -580,13 +676,6 @@ function UI.EnsureFilterBox()
         box:SetPoint("TOPRIGHT", list, "TOPRIGHT", -8, -9)
     end
 
-    -- Give the filter its own slot: search box keeps the left side, filter takes the rest.
-    search:ClearAllPoints()
-    search:SetPoint("TOPLEFT", list, "TOPLEFT", 13, -8)
-    if type(filter) == "table" then
-        search:SetPoint("RIGHT", box, "LEFT", -4, 0)
-    end
-
     box:SetScript("OnEnterPressed", function(self)
         UI.ApplyFilterBox(self:GetText())
         self:ClearFocus()
@@ -608,6 +697,7 @@ function UI.EnsureFilterBox()
 
     box:SetText(formatGold(Addon.GetMinProfit()))
     UI._filterBox = box
+    UI.FitFilterRow()
     return box
 end
 
@@ -618,6 +708,223 @@ function UI.EnsureFilterBoxLater()
     else
         attempt()
     end
+end
+
+-- ==== "Profitable" toggle in the profession window header ====
+-- This client exposes no named frames in the profession window (the /pp header
+-- dump shows "<?>" everywhere) and the template checkbox art does not render.
+-- So the toggle is a plain Button with a text caption in the window title bar,
+-- left of the close button: text rendering is the one thing proven to work here.
+
+local function objectType(frame)
+    local getter = frame and frame.GetObjectType
+    if type(getter) ~= "function" then return nil end
+    local ok, kind = pcall(getter, frame)
+    if ok and type(kind) == "string" then return kind end
+    return nil
+end
+
+local function objectName(frame)
+    local getter = frame and frame.GetName
+    if type(getter) ~= "function" then return nil end
+    local ok, name = pcall(getter, frame)
+    if ok and type(name) == "string" and name ~= "" then return name end
+    return nil
+end
+
+-- "[x] Выгодное" / "[ ] Выгодное": ASCII brackets render in any client font.
+local function advToggleText(enabled)
+    return (enabled and "[x] " or "[ ] ") .. L.ADV_SECTION
+end
+
+local function updateAdvToggle(button)
+    button = button or UI._advCheck
+    if type(button) ~= "table" then return false end
+    local enabled = Addon.IsAdvEnabled()
+    local label = button.ProfessionsProfit_Label
+    if label then
+        label:SetText(advToggleText(enabled))
+        local color = enabled and Config.COLOR_PROFIT or Config.COLOR_MUTED
+        label:SetVertexColor(color[1], color[2], color[3])
+    end
+    return true
+end
+
+local function advToggleClicked()
+    local enabled = not Addon.IsAdvEnabled()
+    Addon.SetAdvEnabled(enabled)
+    UI.SyncAdvCheck()
+    if enabled then
+        UI.EnsureProfitableSection(true)
+        Addon.Log("INFO", L.CMD_ADV_ON)
+    else
+        UI.RemoveProfitableSection()
+        Addon.Log("INFO", L.CMD_ADV_OFF)
+    end
+end
+
+-- Sync only redraws the caption: it never toggles the setting, so /pp adv on|off
+-- and the click handler can both call it safely.
+function UI.SyncAdvCheck()
+    return updateAdvToggle(UI._advCheck)
+end
+
+local function recipeList()
+    local page = _G.ProfessionsFrame and _G.ProfessionsFrame.CraftingPage
+    return page and page.RecipeList or nil
+end
+
+-- The list container is a child of the page; the page is big enough to cover the
+-- strip above the list, so the toggle is not clipped by the list bounds.
+local function advParent(list)
+    local parent = Addon.SafeCall(list.GetParent, list)
+    if type(parent) ~= "table" then return list end
+    return parent
+end
+
+function UI.ReanchorAdvCheck()
+    local button = UI._advCheck
+    local list = recipeList()
+    if type(button) ~= "table" or type(list) ~= "table" then return false end
+    button:ClearAllPoints()
+    -- Free strip between the skill bar and the first row of the recipe list
+    -- (still inside the list container, the only subtree this addon paints in).
+    button:SetPoint("BOTTOMLEFT", list, "TOPLEFT", 2, 3)
+    return true
+end
+
+-- Diagnostics ("/pp header"): where the toggle ended up (parent, anchor, text,
+-- on-screen rect) plus the profession window frame tree.
+function UI.DumpProfessionHeader()
+    local frame = _G.ProfessionsFrame
+    if type(frame) ~= "table" then
+        Addon.Log("INFO", "ProfessionsFrame: not loaded")
+        return
+    end
+
+    Addon.Log("INFO", "Window: left=%s top=%s width=%s height=%s level=%s",
+        tostring(Addon.SafeCall(frame.GetLeft, frame)),
+        tostring(Addon.SafeCall(frame.GetTop, frame)),
+        tostring(Addon.SafeCall(frame.GetWidth, frame)),
+        tostring(Addon.SafeCall(frame.GetHeight, frame)),
+        tostring(Addon.SafeCall(frame.GetFrameLevel, frame)))
+
+    local list = recipeList()
+    if type(list) == "table" then
+        Addon.Log("INFO", "List: left=%s top=%s right=%s bottom=%s level=%s",
+            tostring(Addon.SafeCall(list.GetLeft, list)),
+            tostring(Addon.SafeCall(list.GetTop, list)),
+            tostring(Addon.SafeCall(list.GetRight, list)),
+            tostring(Addon.SafeCall(list.GetBottom, list)),
+            tostring(Addon.SafeCall(list.GetFrameLevel, list)))
+    end
+
+    local _, _, root = listProvider()
+    local group = type(root) == "table" and findAdvGroup(root) or nil
+    if group then
+        Addon.Log("INFO", "Profitable group node: present")
+        dumpMatching("AdvNode", group, { "" }, 8)
+    else
+        Addon.Log("INFO", "Profitable group node: not present")
+    end
+
+    local button = UI._advCheck
+    if type(button) == "table" then
+        local ok, point, _, relativePoint, x, y = pcall(button.GetPoint, button, 1)
+        local label = button.ProfessionsProfit_Label
+        Addon.Log("INFO", "Toggle: parent=%s shown=%s visible=%s enabled=%s text=%s point=%s/%s (%s,%s) rect=(%s,%s)-(%s,%s)",
+            tostring(objectName(button:GetParent()) or "<anon>"),
+            tostring(Addon.SafeCall(button.IsShown, button)),
+            tostring(Addon.SafeCall(button.IsVisible, button)),
+            tostring(Addon.IsAdvEnabled()),
+            tostring(label and Addon.SafeCall(label.GetText, label) or "?"),
+            tostring(ok and point or "?"),
+            tostring(ok and relativePoint or "?"),
+            tostring(ok and x or "?"),
+            tostring(ok and y or "?"),
+            tostring(Addon.SafeCall(button.GetLeft, button)),
+            tostring(Addon.SafeCall(button.GetBottom, button)),
+            tostring(Addon.SafeCall(button.GetRight, button)),
+            tostring(Addon.SafeCall(button.GetTop, button)))
+    else
+        Addon.Log("INFO", "Toggle: not created yet")
+    end
+
+    local left = 24
+    local function walk(node, depth)
+        if depth > 4 or left <= 0 then return end
+        local getChildren = node and node.GetChildren
+        if type(getChildren) ~= "function" then return end
+        local children = Addon.SafeCall(getChildren, node)
+        if type(children) ~= "table" then return end
+        for _, child in ipairs(children) do
+            if left <= 0 then return end
+            left = left - 1
+            Addon.Log("INFO", "%s%s [%s] shown=%s",
+                string.rep(" ", depth * 2),
+                tostring(objectName(child) or "<anon>"),
+                tostring(objectType(child)),
+                tostring(Addon.SafeCall(child.IsShown, child)))
+            walk(child, depth + 1)
+        end
+    end
+    walk(frame, 0)
+    if left <= 0 then Addon.Log("INFO", "(truncated)") end
+    -- Create/re-anchor right away: this command is also the manual fallback when
+    -- the toggle was built before the window existed.
+    UI.EnsureAdvCheck()
+    UI.ReanchorAdvCheck()
+end
+
+function UI.EnsureAdvCheck()
+    local list = recipeList()
+    if type(list) ~= "table" then return false end
+    local parent = advParent(list)
+
+    local button = UI._advCheck
+    if type(button) == "table" and button:GetParent() ~= parent then
+        local ok = pcall(button.SetParent, button, parent)
+        if not ok then UI._advCheck = nil end
+    end
+    button = UI._advCheck
+    if type(button) == "table" and button:GetParent() == parent then
+        UI.ReanchorAdvCheck()
+        UI.FitFilterRow()
+        UI.SyncAdvCheck()
+        return true
+    end
+    UI._advCheck = nil
+
+    -- Anonymous frame: a fixed global name would collide with a stale instance.
+    button = CreateFrame("Button", nil, parent)
+    button:SetSize(84, 18)
+    local level = Addon.SafeCall(parent.GetFrameLevel, parent)
+    if type(level) == "number" then button:SetFrameLevel(level + 20) end
+
+    local label = button:CreateFontString(nil, "OVERLAY", Config.FONT)
+    label:SetPoint("RIGHT", button, "RIGHT", 0, 0)
+    label:SetJustifyH("RIGHT")
+    button.ProfessionsProfit_Label = label
+
+    button:SetScript("OnClick", advToggleClicked)
+    button:SetScript("OnEnter", function(self)
+        local text = self.ProfessionsProfit_Label
+        if text then text:SetVertexColor(1, 0.82, 0) end
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+        GameTooltip:SetText(L.ADV_SECTION, 1, 1, 1)
+        GameTooltip:AddLine(L.ADV_CHECK_TIP, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    button:SetScript("OnLeave", function(self)
+        updateAdvToggle(self)
+        GameTooltip_Hide()
+    end)
+
+    UI._advCheck = button
+    UI.ReanchorAdvCheck()
+    UI.FitFilterRow()
+    UI.SyncAdvCheck()
+    return true
 end
 
 local function refreshButton(button)
@@ -759,6 +1066,7 @@ function UI.StartPolling()
         if professionID ~= UI._lastProfessionID then
             UI._lastProfessionID = professionID
             UI.SyncFilterBox()
+            UI.SyncAdvCheck()
         end
     end)
 end
@@ -1060,6 +1368,7 @@ function UI.TryHook()
     UI.TryHookTooltip()
     UI.TryHookProfitableSection()
     UI.HookProfessionChanged()
+    UI.EnsureAdvCheck()
     UI.SyncFilterBox()
 
     local mixin = _G.ProfessionsRecipeListRecipeMixin
